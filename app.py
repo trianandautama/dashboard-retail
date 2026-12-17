@@ -486,7 +486,7 @@ function exportExcelCSV() {{
     const ly = isF ? r.ly_f : r.ly_g;
     lines.push([r.date, r.kode, `"${{r.div}}"`, r.dpcv, `"${{r.grp}}"`, `"${{r.brd}}"`, `"${{r.ch}}"`, `"${{r.loc}}"`, r.space, r.ty, ly, r.lw, r.tgt, r.qty, r.trx, r.trf].join(","));
   }});
-  const blob = new Blob(["\uFEFF" + lines.join("\n")], {{ type: "text/csv;charset=utf-8;" }});
+  const blob = new Blob([String.fromCharCode(0xFEFF) + lines.join(String.fromCharCode(10))], {{ type: "text/csv;charset=utf-8;" }});
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -809,23 +809,74 @@ function renderAll() {{
   bazHtml += `<tr class="grand-total"><td>TOTAL BAZAAR</td><td>${{fmtValShort(bmTot.ly)}}</td><td>${{fmtValShort(bmTot.ty)}}</td><td class="${{gCls(bmTot.gr)}}">${{fmtPct(bmTot.gr,true)}}</td><td class="${{gCls(bmTot.ou)}}">${{fmtValShort(bmTot.ou)}}</td><td>100,0%</td></tr></tbody>`;
   document.getElementById("baz-table").innerHTML = bazHtml;
 
-  // Analisis Data
+  // Analisis Data & Action Plan (Detail Eksekutif)
   const brdStats = [...new Set(rows.map(r=>r.brd))].map(b => ({{ b, ...agg(rows.filter(r=>r.brd===b)) }}));
-  const topUp = [...brdStats].sort((a,b)=>b.ou-a.ou).slice(0,3), topDown = [...brdStats].sort((a,b)=>a.ou-b.ou).slice(0,3);
-  const achOk = brdStats.filter(x=>x.ach>=100).length, achLow = brdStats.filter(x=>x.ach<85).map(x=>`<b>${{x.b}}</b> (${{fmtPct(x.ach)}})`);
+  const topUp = [...brdStats].sort((a,b)=>b.ou-a.ou).slice(0,3);
+  const topDown = [...brdStats].sort((a,b)=>a.ou-b.ou).slice(0,3);
+  const topProd = [...brdStats].sort((a,b)=>b.prod-a.prod).slice(0,2);
+  const achOk = brdStats.filter(x=>x.ach>=100).length;
+  const achLow = brdStats.filter(x=>x.ach<85).sort((a,b)=>a.ach-b.ach);
+  const chStats = CH_ORDER.map(ch => ({{ ch, ...agg(rows.filter(r=>r.ch===ch)) }})).filter(x=>x.ty>0);
+  const bestCh = [...chStats].sort((a,b)=>b.gr-a.gr)[0];
+  const worstCh = [...chStats].sort((a,b)=>a.gr-b.gr)[0];
+  const gTrf = k.lyTrf>0 ? (k.trf-k.lyTrf)/k.lyTrf*100 : 0;
+  const gTrx = k.lyTrx>0 ? (k.trx-k.lyTrx)/k.lyTrx*100 : 0;
+  const gBag = lyBag>0 ? (k.bag-lyBag)/lyBag*100 : 0;
+  const gUpt = lyUpt>0 ? (k.upt-lyUpt)/lyUpt*100 : 0;
+  const gAur = lyAur>0 ? (k.aur-lyAur)/lyAur*100 : 0;
+  const dCcr = k.ccr - lyCcr;
+
+  const kpiPos = [];
+  if (gTrf >= 0) kpiPos.push(`Traffic <b>+${{gTrf.toFixed(1).replace(".",",")}}%</b>`);
+  if (gTrx >= 0) kpiPos.push(`TRX <b>+${{gTrx.toFixed(1).replace(".",",")}}%</b>`);
+  if (gBag >= 0) kpiPos.push(`Bagsize <b>+${{gBag.toFixed(1).replace(".",",")}}%</b>`);
+  if (gUpt >= 0) kpiPos.push(`UPT <b>+${{gUpt.toFixed(1).replace(".",",")}}%</b>`);
+  if (gAur >= 0) kpiPos.push(`AUR <b>+${{gAur.toFixed(1).replace(".",",")}}%</b>`);
+  if (dCcr >= 0) kpiPos.push(`CCR <b>+${{dCcr.toFixed(1).replace(".",",")}} pp</b>`);
+
+  const kpiNeg = [];
+  if (gTrf < 0) kpiNeg.push(`Traffic <b>${{gTrf.toFixed(1).replace(".",",")}}%</b>`);
+  if (gTrx < 0) kpiNeg.push(`TRX <b>${{gTrx.toFixed(1).replace(".",",")}}%</b>`);
+  if (gBag < 0) kpiNeg.push(`Bagsize <b>${{gBag.toFixed(1).replace(".",",")}}%</b>`);
+  if (gUpt < 0) kpiNeg.push(`UPT <b>${{gUpt.toFixed(1).replace(".",",")}}%</b>`);
+  if (gAur < 0) kpiNeg.push(`AUR <b>${{gAur.toFixed(1).replace(".",",")}}%</b>`);
+  if (dCcr < 0) kpiNeg.push(`CCR <b>${{dCcr.toFixed(1).replace(".",",")}} pp</b>`);
+
+  const runRateDay = sisaHari > 0 ? sisaTgt / sisaHari : 0;
+
   document.getElementById("ana-grid").innerHTML = `
-    <div class="ana-box pos-b"><div class="ana-title pos">+ Positif</div><ul>
-      <li>Achievement <b>${{fmtPct(k.ach)}}</b> (gap <b>${{fmtRpShort(k.gap)}}</b>).</li>
-      <li>Kontributor naik: ${{topUp.map(x=>`<b>${{x.b}}</b> ${{fmtRpShort(x.ou)}}`).join("; ")}}.</li>
-      <li><b>${{achOk}}</b> dari ${{brdStats.length}} brand mencapai target (&ge;100%).</li></ul></div>
-    <div class="ana-box neg-b"><div class="ana-title neg">− Negatif</div><ul>
-      <li>Sales ${{k.gr<0?"turun":"tumbuh"}} <b>${{fmtPct(Math.abs(k.gr))}}</b> vs LY.</li>
-      <li>Kontributor turun: ${{topDown.map(x=>`<b>${{x.b}}</b> ${{fmtRpShort(x.ou)}}`).join("; ")}}.</li>
-      <li>Brand &lt;85%: ${{achLow.length ? achLow.slice(0,4).join(", ") : "Tidak ada"}}.</li></ul></div>
-    <div class="ana-box act-b"><div class="ana-title" style="color:#60A5FA;">Action Plan</div><ol>
-      <li>Audit stok &amp; promo untuk ${{topDown.slice(0,2).map(x=>`<b>${{x.b}}</b>`).join(" & ")}}.</li>
-      <li>Optimalkan event Bazaar &amp; konversi traffic.</li>
-      <li>Amankan stok brand pemenang (${{topUp.slice(0,2).map(x=>`<b>${{x.b}}</b>`).join(", ")}}).</li></ol></div>`;
+    <div class="ana-box pos-b">
+      <div class="ana-title pos">+ Positif (Sumber Pertumbuhan)</div>
+      <ul>
+        <li><b>Target &amp; Run-Rate:</b> Achievement <b>${{fmtPct(k.ach)}}</b> dengan gap <b>${{fmtRpShort(k.gap)}}</b> terhadap target berjalan (${{fmtRpShort(k.tgt)}}).</li>
+        ${{isW ? `<li><b>Momentum Mingguan (WoW):</b> Sales TW <b>${{fmtRpShort(k.ty)}}</b> vs LW <b>${{fmtRpShort(k.lw)}}</b> (<b>${{fmtPct(k.grLw,true)}}</b>).</li>` : ""}}
+        <li><b>Top Brand Kontributor Naik (vs LY):</b> ${{topUp.map(x=>`<b>${{x.b}}</b> (+${{fmtRpShort(x.ou)}} / ${{fmtPct(x.gr,true)}})`).join("; ")}}.</li>
+        <li><b>Kualitas Brand:</b> <b>${{achOk}} dari ${{brdStats.length}} brand</b> sudah mencapai &ge;100% target. Produktivitas space tertinggi: ${{topProd.map(x=>`<b>${{x.b}}</b> (${{fmtInt(x.prod)}}/m²)`).join(", ")}}.</li>
+        <li><b>Channel Terbaik:</b> <b>${{bestCh ? bestCh.ch : "-"}}</b> (${{bestCh ? fmtPct(bestCh.gr,true) : "-"}} vs LY, kontribusi ${{bestCh && k.ty>0 ? fmtPct(bestCh.ty/k.ty*100) : "-"}}).</li>
+        <li><b>Indikator Bisnis Positif:</b> ${{kpiPos.length ? kpiPos.join(", ") : "Belum ada KPI yang naik vs LY."}}</li>
+      </ul>
+    </div>
+    <div class="ana-box neg-b">
+      <div class="ana-title neg">− Negatif (Sumber Penurunan &amp; Risiko)</div>
+      <ul>
+        <li><b>Gap vs Tahun Lalu (YoY):</b> Sales TY <b>${{fmtRpShort(k.ty)}}</b> vs LY <b>${{fmtRpShort(k.ly)}}</b> (<b>${{fmtPct(k.gr,true)}}</b> / nominal <b>${{fmtRpShort(k.ou)}}</b>).</li>
+        <li><b>Top Brand Kontributor Turun (vs LY):</b> ${{topDown.map(x=>`<b>${{x.b}}</b> (${{fmtRpShort(x.ou)}} / ${{fmtPct(x.gr,true)}})`).join("; ")}}.</li>
+        <li><b>Brand Underperform (&lt;85% Target):</b> ${{achLow.length ? achLow.slice(0,5).map(x=>`<b>${{x.b}}</b> (${{fmtPct(x.ach)}})`).join(", ") : "Tidak ada brand di bawah 85%."}}</li>
+        <li><b>Channel Terlemah:</b> <b>${{worstCh ? worstCh.ch : "-"}}</b> (${{worstCh ? fmtPct(worstCh.gr,true) : "-"}} vs LY, nominal <b>${{worstCh ? fmtRpShort(worstCh.ou) : "-"}}</b>).</li>
+        <li><b>Indikator Bisnis Minus:</b> ${{kpiNeg.length ? kpiNeg.join(", ") : "Seluruh KPI utama tumbuh positif."}}</li>
+        <li><b>Diagnosa Utama:</b> ${{gTrf < 0 ? "Trafik pengunjung melemah — fokus tarik traffic & event." : "Traffic terjaga, namun konversi/nilai transaksi perlu ditingkatkan."}}</li>
+      </ul>
+    </div>
+    <div class="ana-box act-b">
+      <div class="ana-title" style="color:#60A5FA;">Action Plan (Detail &amp; Terukur)</div>
+      <ol>
+        <li><b>Recovery Brand Turun (${{topDown.slice(0,2).map(x=>x.b).join(" & ")}}):</b> Lakukan audit ketersediaan size/SKU best-seller, evaluasi harga/promo kompetitor, dan jalankan promo <i>bundling</i> atau <i>special price</i> akhir pekan untuk menahan penurunan.</li>
+        <li><b>Amankan Stok Brand Pemenang (${{topUp.slice(0,2).map(x=>x.b).join(", ")}}):</b> Percepat <i>replenishment</i> dan perluas visual display di area prime agar momentum pertumbuhan tetap terjaga.</li>
+        <li><b>Kejar Target Harian (Run-Rate):</b> Sisa target bulan ini <b>${{fmtRpShort(sisaTgt)}}</b> dalam <b>${{sisaHari}} hari</b> &rarr; wajib capai minimal <b>${{fmtRpShort(runRateDay)}}/hari</b>.</li>
+        <li><b>Perbaikan Channel &amp; Bazaar:</b> Evaluasi efektivitas lokasi <b>${{worstCh ? worstCh.ch : "Bazaar"}}</b>, tambahkan <i>flash deal</i> jam ramai (15.00–20.00), dan dorong tim untuk aktif menawarkan promo <i>Shop &amp; Talk</i> ke member.</li>
+        <li><b>Tingkatkan UPT, Bagsize &amp; CCR di Kasir:</b> Wajibkan <i>add-on selling</i> item aksesoris/fast-moving di area kasir dan briefing harian target konversi SPG untuk mendorong <b>CCR</b> dan <b>UPT</b> naik minggu depan.</li>
+      </ol>
+    </div>`;
 }}
 
 function toggleSet(kind, key) {{
