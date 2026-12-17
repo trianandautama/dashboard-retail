@@ -46,8 +46,12 @@ def parse_id_num(series):
     )
     # Jika ada titik sebagai ribuan & koma sebagai desimal (format Indonesia)
     has_comma = s.str.contains(",", na=False)
-    s = np.where(has_comma, s.str.replace(".", "", regex=False).str.replace(",", ".", regex=False), s.str.replace(".", "", regex=False))
-    return pd.to_numeric(s, errors="coerce").fillna(0)
+    s_clean = np.where(
+        has_comma,
+        s.str.replace(".", "", regex=False).str.replace(",", ".", regex=False),
+        s.str.replace(".", "", regex=False)
+    )
+    return pd.to_numeric(pd.Series(s_clean, index=series.index), errors="coerce").fillna(0)
 
 def parse_flex_date(series):
     id_months = {
@@ -151,7 +155,7 @@ def load_gsheets_data():
         except Exception:
             df_b = pd.DataFrame(columns=["date", "trf", "trx"])
 
-        # Ambil data terbaru untuk kecepatan browser (60 hari terakhir TY + referensi LY)
+        # Ambil data terbaru untuk kecepatan browser (45 hari terakhir TY + referensi LY)
         all_dates = sorted(df_s["date"].unique())
         max_date = all_dates[-1] if all_dates else "2026-12-13"
         max_dt = pd.to_datetime(max_date)
@@ -186,7 +190,7 @@ def load_gsheets_data():
         combined["dpcv"] = combined["dpcv"].fillna("DP")
         combined["grp"] = combined["grp"].fillna("OTHER")
         combined["brd"] = combined["brd"].fillna(combined["kode"])
-        combined["space"] = combined["space"].fillna(1).replace(0, 1)
+        combined["space"] = pd.to_numeric(combined["space"], errors="coerce").fillna(1).replace(0, 1)
 
         # Merge Target Harian (TARGET_MONTHLY * PERSEN_TARGET)
         combined["TAHUN"] = combined["dt"].dt.year
@@ -197,7 +201,7 @@ def load_gsheets_data():
         ).merge(df_tdp[["date", "pct"]], on="date", how="left")
         combined["tgt"] = np.where(
             is_counter,
-            (combined["TARGET_BULANAN"].fillna(0) * combined["pct"].fillna(1.0 / 30.0)),
+            combined["TARGET_BULANAN"].fillna(0) * combined["pct"].fillna(1.0 / 30.0),
             0
         )
 
@@ -206,7 +210,8 @@ def load_gsheets_data():
             daily_tot = combined[is_counter].groupby("date")["ty"].transform("sum").replace(0, 1)
             b_map_trf = df_b.set_index("date")["trf"].to_dict()
             b_map_trx = df_b.set_index("date")["trx"].to_dict()
-            share = np.where(is_counter, (combined["ty"].clip(lower=0) / daily_tot), 0)
+            share = pd.Series(0.0, index=combined.index)
+            share.loc[is_counter] = combined.loc[is_counter, "ty"].clip(lower=0) / daily_tot
             combined["trf"] = np.round(share * combined["date"].map(b_map_trf).fillna(0))
             combined["trx"] = np.round(share * combined["date"].map(b_map_trx).fillna(0))
         else:
@@ -215,7 +220,7 @@ def load_gsheets_data():
 
         out_cols = ["date","kode","div","dpcv","grp","brd","space","ch","loc","ty","ly_g","ly_f","lw","tgt","qty","trx","trf"]
         for c in ["ty","ly_g","ly_f","lw","tgt","qty","trx","trf","space"]:
-            combined[c] = combined[c].fillna(0).round(0).astype(int)
+            combined[c] = pd.to_numeric(combined[c], errors="coerce").fillna(0).round(0).astype(int)
         return combined[out_cols].to_dict(orient="records"), max_date, None
     except Exception as e:
         return [], "2026-12-13", str(e)
