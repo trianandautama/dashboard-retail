@@ -3,6 +3,7 @@ import streamlit.components.v1 as components
 import pandas as pd
 import numpy as np
 import json
+import urllib.parse
 
 # ==========================================
 # KONFIGURASI HALAMAN (DARK NAVY EXECUTIVE)
@@ -31,105 +32,211 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-# ==========================================
-# GENERATOR DATA SIMULASI (DI-CACHE AGAR CEPAT)
-# ==========================================
-@st.cache_data(ttl=3600)
-def load_data():
-    np.random.seed(2026)
+SHEET_ID = "1eO9GNMHxHWF9vzyo_OOouoKoaQk8i_T1OdEdoO6LSAo"
 
-    master_rows = [
-        ("1101", "DIVISI 1", "DP", "YOUNG FASHION", "NEVADA", 145),
-        ("1102", "DIVISI 1", "DP", "LADIES CONTEMP", "CNX", 125),
-        ("1201", "DIVISI 1", "CV", "INTIMATE", "YOUNG HEARTS", 70),
-        ("1202", "DIVISI 1", "CV", "FRAGRANCE", "FOXIS", 55),
-        ("2101", "DIVISI 2", "DP", "LADIES SHOES", "SAINT YVES", 130),
-        ("2102", "DIVISI 2", "DP", "LADIES SHOES", "VOLO", 110),
-        ("2201", "DIVISI 2", "CV", "ACTIVE SHOES", "PRECISE", 85),
-        ("3101", "DIVISI 3", "DP", "MEN YOUNG CASUAL", "NEVADA", 165),
-        ("3102", "DIVISI 3", "DP", "MEN CONTEMP CASUAL", "COLE", 150),
-        ("3103", "DIVISI 3", "DP", "MEN FORMAL", "COLE", 95),
-        ("3104", "DIVISI 3", "DP", "SUKO MEN", "SUKO SPORTS MEN", 115),
-        ("3201", "DIVISI 3", "CV", "MEN CONTEMP CASUAL", "SCOTCH & CO", 105),
-        ("3202", "DIVISI 3", "CV", "MEN YOUNG CASUAL", "LEVIS JEANS", 100),
-        ("3203", "DIVISI 3", "CV", "MEN FORMAL", "ALISAN", 90),
-        ("3204", "DIVISI 3", "CV", "MEN FORMAL", "JOBB", 88),
-        ("3205", "DIVISI 3", "CV", "MEN FORMAL", "CARDINAL", 85),
-        ("3206", "DIVISI 3", "CV", "MEN FORMAL", "BALIARSI", 80),
-        ("3207", "DIVISI 3", "CV", "MEN CONTEMP CASUAL", "RICARDO", 78),
-        ("3208", "DIVISI 3", "CV", "MEN FORMAL", "ARNON BROOK", 60),
-        ("3209", "DIVISI 3", "CV", "TRAVEL", "KOOPER", 105),
-        ("3210", "DIVISI 3", "CV", "TRAVEL", "LOJEL", 95),
-        ("4101", "DIVISI 4", "DP", "CHILDREN GIRLS", "LITTLE M", 98),
-        ("4102", "DIVISI 4", "DP", "CHILDREN GIRLS", "NEVADA", 92),
-        ("4103", "DIVISI 4", "DP", "CHILDREN BOYS", "NEVADA KIDS", 96),
-        ("4201", "DIVISI 4", "CV", "CHILDREN SHOES", "HOMYPED", 75),
-    ]
-    df_master = pd.DataFrame(master_rows, columns=["Kode", "Divisi", "DP_CV", "Group", "Brand", "Space"])
+def parse_id_num(series):
+    if pd.api.types.is_numeric_dtype(series):
+        return pd.to_numeric(series, errors="coerce").fillna(0)
+    s = (
+        series.astype(str)
+        .str.strip()
+        .str.replace("Rp", "", regex=False)
+        .str.replace(" ", "", regex=False)
+        .str.replace("%", "", regex=False)
+    )
+    # Jika ada titik sebagai ribuan & koma sebagai desimal (format Indonesia)
+    has_comma = s.str.contains(",", na=False)
+    s = np.where(has_comma, s.str.replace(".", "", regex=False).str.replace(",", ".", regex=False), s.str.replace(".", "", regex=False))
+    return pd.to_numeric(s, errors="coerce").fillna(0)
 
-    dates = pd.date_range("2026-11-01", "2026-12-13", freq="D")
-    bazaar_locs = ["GF In front of Hyfresh", "Tenth Avenue"]
+def parse_flex_date(series):
+    id_months = {
+        "Des": "Dec", "Mei": "May", "Agu": "Aug", "Okt": "Oct", "Nop": "Nov",
+        "Jan": "Jan", "Feb": "Feb", "Mar": "Mar", "Apr": "Apr", "Jun": "Jun", "Jul": "Jul", "Sep": "Sep"
+    }
+    s = series.astype(str).str.strip()
+    # Cek apakah numeric (Excel serial date seperti 45658)
+    num_s = pd.to_numeric(s, errors="coerce")
+    is_serial = num_s.notna() & (num_s > 30000) & (num_s < 60000)
+    res = pd.Series(pd.NaT, index=series.index)
+    if is_serial.any():
+        res.loc[is_serial] = pd.to_datetime(num_s.loc[is_serial], unit="D", origin="1899-12-30", errors="coerce")
+    if (~is_serial).any():
+        txt = s.loc[~is_serial]
+        for k, v in id_months.items():
+            txt = txt.str.replace(k, v, regex=False)
+        res.loc[~is_serial] = pd.to_datetime(txt, dayfirst=True, errors="coerce")
+    return res
 
-    records = []
-    for d in dates:
-        is_weekend = d.dayofweek >= 5
-        day_mult = 1.95 if is_weekend else 1.0
-        for _, m in df_master.iterrows():
-            base_ty = np.random.uniform(1_800_000, 6_500_000) * day_mult
-            if m["Brand"] in ["NEVADA", "COLE", "SCOTCH & CO", "LITTLE M", "ALISAN", "JOBB", "CARDINAL"]:
-                base_ty *= 1.45
-            if m["Brand"] in ["KOOPER", "LOJEL", "YOUNG HEARTS"]:
-                s_ly_mult = np.random.uniform(1.45, 1.95)
-            elif m["Brand"] in ["PRECISE", "FOXIS", "SUKO SPORTS MEN"]:
-                s_ly_mult = np.random.uniform(1.5, 2.0)
-                base_ty *= 0.25
-            else:
-                s_ly_mult = np.random.uniform(0.92, 1.08)
+def fetch_sheet(sheet_name):
+    url = f"https://docs.google.com/spreadsheets/d/{SHEET_ID}/gviz/tq?tqx=out:csv&sheet={urllib.parse.quote(sheet_name)}"
+    df = pd.read_csv(url, dtype=str)
+    df.columns = df.columns.str.strip()
+    return df
 
-            s_ty = base_ty * np.random.uniform(0.86, 0.94)
-            s_ly_greg = s_ty * s_ly_mult
-            s_ly_fisc = s_ty * (s_ly_mult * np.random.uniform(0.96, 1.04))
-            s_lw = s_ty * np.random.uniform(0.82, 1.08)
-            tgt = s_ty * (np.random.uniform(0.78, 0.95) if m["Brand"] not in ["PRECISE","FOXIS","SUKO SPORTS MEN"] else np.random.uniform(5.0, 9.0))
-            if m["Brand"] == "ARNON BROOK":
-                s_ty = -np.random.uniform(2_000, 12_000)
-                s_ly_greg = s_ty * 1.02
-                s_ly_fisc = s_ty * 1.04
-                s_lw = s_ty * 0.95
-                tgt = 8_000
+@st.cache_data(ttl=1800, show_spinner="Memuat data dari Google Sheets...")
+def load_gsheets_data():
+    try:
+        # 1. Baca Master
+        df_master = fetch_sheet("MASTER_DEPT")
+        df_master["dept"] = df_master["dept"].astype(str).str.strip().str.zfill(4)
+        df_master = df_master.drop_duplicates(subset=["dept"], keep="first")
+        master_cols = {
+            "dept": "kode",
+            "divisi": "div",
+            "purchase_type": "dpcv",
+            "group_name": "grp",
+            "dept_name": "brd"
+        }
+        df_m = df_master[[c for c in master_cols if c in df_master.columns]].rename(columns=master_cols)
+        for c in ["div", "dpcv", "grp", "brd"]:
+            if c not in df_m.columns:
+                df_m[c] = "UNMAPPED"
+            df_m[c] = df_m[c].fillna("UNMAPPED").astype(str).str.strip()
 
-            qty = max(1, int(abs(s_ty) / np.random.uniform(140_000, 210_000)))
-            trx = max(1, int(qty / np.random.uniform(2.0, 2.7)))
-            trf = int(trx * np.random.uniform(1.15, 1.32))
-            records.append({
-                "date": d.strftime("%Y-%m-%d"),
-                "kode": m["Kode"], "div": m["Divisi"], "dpcv": m["DP_CV"],
-                "grp": m["Group"], "brd": m["Brand"], "space": int(m["Space"]),
-                "ch": "COUNTER", "loc": "",
-                "ty": round(s_ty), "ly_g": round(s_ly_greg), "ly_f": round(s_ly_fisc),
-                "lw": round(s_lw), "tgt": round(tgt), "qty": qty, "trx": trx, "trf": trf
-            })
-            if np.random.rand() < 0.22 and s_ty > 0:
-                ch2 = np.random.choice(["BAZAAR", "SHOP & TALK", "B2B"], p=[0.42, 0.35, 0.23])
-                s2_ty = base_ty * np.random.uniform(0.08, 0.18)
-                s2_ly_g = s2_ty * np.random.uniform(1.08, 1.55)
-                s2_ly_f = s2_ly_g * np.random.uniform(0.95, 1.05)
-                s2_lw = s2_ty * np.random.uniform(0.80, 1.15)
-                q2 = max(1, int(s2_ty / np.random.uniform(130_000, 320_000)))
-                t2 = max(1, int(q2 / np.random.uniform(0.85, 2.1)))
-                loc = np.random.choice(bazaar_locs, p=[0.72, 0.28]) if ch2 == "BAZAAR" else ""
-                records.append({
-                    "date": d.strftime("%Y-%m-%d"),
-                    "kode": m["Kode"], "div": m["Divisi"], "dpcv": m["DP_CV"],
-                    "grp": m["Group"], "brd": m["Brand"], "space": int(m["Space"]),
-                    "ch": ch2, "loc": loc,
-                    "ty": round(s2_ty), "ly_g": round(s2_ly_g), "ly_f": round(s2_ly_f),
-                    "lw": round(s2_lw), "tgt": round(s2_ty * 0.9), "qty": q2, "trx": t2, "trf": t2
-                })
-    return records
+        # 2. Baca Space m2
+        df_sp = fetch_sheet("MASTER_SPACE")
+        df_sp["DEPT"] = df_sp["DEPT"].astype(str).str.strip().str.zfill(4)
+        df_sp["SPACE_M2"] = parse_id_num(df_sp["SPACE_M2"])
+        df_sp = df_sp.sort_values("TAHUN").drop_duplicates(subset=["DEPT"], keep="last")[["DEPT", "SPACE_M2"]]
+        df_sp.columns = ["kode", "space"]
 
-raw_records = load_data()
+        # 3. Baca Target Bulanan & Persen Harian
+        df_tm = fetch_sheet("TARGET_MONTHLY")
+        df_tm["DEPT"] = df_tm["DEPT"].astype(str).str.strip().str.zfill(4)
+        df_tm["TAHUN"] = pd.to_numeric(df_tm["TAHUN"], errors="coerce")
+        df_tm["BULAN_ANGKA"] = pd.to_numeric(df_tm["BULAN_ANGKA"], errors="coerce")
+        df_tm["TARGET_BULANAN"] = parse_id_num(df_tm["TARGET_BULANAN"])
+
+        df_tdp = fetch_sheet("TARGET_DAILY_PERCENT")
+        df_tdp["dt"] = parse_flex_date(df_tdp["TANGGAL"])
+        df_tdp["pct"] = parse_id_num(df_tdp["PERSEN_TARGET"]) / 100.0
+        df_tdp = df_tdp.dropna(subset=["dt"])
+        df_tdp["date"] = df_tdp["dt"].dt.strftime("%Y-%m-%d")
+
+        # 4. Baca Sales Store
+        df_s = fetch_sheet("SALES_STORE")
+        df_s["dt"] = parse_flex_date(df_s["TANGGAL"])
+        df_s = df_s.dropna(subset=["dt"])
+        df_s["date"] = df_s["dt"].dt.strftime("%Y-%m-%d")
+        df_s["kode"] = df_s["DEPT"].astype(str).str.strip().str.zfill(4)
+        df_s["ty"] = parse_id_num(df_s["NET_SALES"])
+        df_s["qty"] = parse_id_num(df_s["QTY"])
+        df_s = df_s.groupby(["date", "kode"], as_index=False)[["ty", "qty"]].sum()
+
+        # 5. Baca Sales Channel (data seadanya jika belum lengkap)
+        try:
+            df_c = fetch_sheet("SALES_CHANNEL")
+            df_c["dt"] = parse_flex_date(df_c["TANGGAL"])
+            df_c = df_c.dropna(subset=["dt"])
+            df_c["date"] = df_c["dt"].dt.strftime("%Y-%m-%d")
+            df_c["kode"] = df_c["DEPT"].astype(str).str.strip().str.zfill(4)
+            df_c["ch"] = df_c["CHANNEL"].fillna("BAZAAR").astype(str).str.strip().str.upper()
+            df_c["loc"] = df_c["LOKASI"].fillna("").astype(str).str.strip()
+            df_c["ty"] = parse_id_num(df_c["NET_SALES"])
+            df_c["qty"] = parse_id_num(df_c["QTY"])
+            df_c = df_c.groupby(["date", "kode", "ch", "loc"], as_index=False)[["ty", "qty"]].sum()
+        except Exception:
+            df_c = pd.DataFrame(columns=["date", "kode", "ch", "loc", "ty", "qty"])
+
+        # 6. Baca Daily Business (Traffic & TRX)
+        try:
+            df_b = fetch_sheet("DAILY_BUSINESS")
+            df_b["dt"] = parse_flex_date(df_b["TANGGAL"])
+            df_b = df_b.dropna(subset=["dt"])
+            df_b["date"] = df_b["dt"].dt.strftime("%Y-%m-%d")
+            df_b["trf"] = parse_id_num(df_b["TRAFFIC_STORE"])
+            df_b["trx"] = parse_id_num(df_b["TRX_STORE"])
+            df_b = df_b.groupby("date", as_index=False)[["trf", "trx"]].sum()
+        except Exception:
+            df_b = pd.DataFrame(columns=["date", "trf", "trx"])
+
+        # Ambil data terbaru untuk kecepatan browser (60 hari terakhir TY + referensi LY)
+        all_dates = sorted(df_s["date"].unique())
+        max_date = all_dates[-1] if all_dates else "2026-12-13"
+        max_dt = pd.to_datetime(max_date)
+        min_keep = (max_dt - pd.Timedelta(days=45)).strftime("%Y-%m-%d")
+
+        # Siapkan lookup TY, LY Gregorian (-1 tahun), LY Fiscal (-364 hari), LW (-7 hari)
+        sales_idx = df_s.set_index(["date", "kode"])[["ty", "qty"]].to_dict("index")
+        s_recent = df_s[df_s["date"] >= min_keep].copy()
+        s_recent["ch"] = "COUNTER"
+        s_recent["loc"] = ""
+
+        c_recent = df_c[df_c["date"] >= min_keep].copy() if not df_c.empty else pd.DataFrame(columns=["date","kode","ch","loc","ty","qty"])
+        combined = pd.concat([s_recent[["date","kode","ch","loc","ty","qty"]], c_recent[["date","kode","ch","loc","ty","qty"]]], ignore_index=True)
+
+        # Hitung LY_G, LY_F, LW dari SALES_STORE
+        combined["dt"] = pd.to_datetime(combined["date"])
+        combined["d_ly_g"] = (combined["dt"] - pd.DateOffset(years=1)).dt.strftime("%Y-%m-%d")
+        combined["d_ly_f"] = (combined["dt"] - pd.Timedelta(days=364)).dt.strftime("%Y-%m-%d")
+        combined["d_lw"] = (combined["dt"] - pd.Timedelta(days=7)).dt.strftime("%Y-%m-%d")
+
+        def lookup_sales(d_col):
+            return [sales_idx.get((d, k), {}).get("ty", 0) for d, k in zip(combined[d_col], combined["kode"])]
+
+        is_counter = combined["ch"] == "COUNTER"
+        combined["ly_g"] = np.where(is_counter, lookup_sales("d_ly_g"), 0)
+        combined["ly_f"] = np.where(is_counter, lookup_sales("d_ly_f"), 0)
+        combined["lw"] = np.where(is_counter, lookup_sales("d_lw"), 0)
+
+        # Merge Master & Space
+        combined = combined.merge(df_m, on="kode", how="left").merge(df_sp, on="kode", how="left")
+        combined["div"] = combined["div"].fillna("DIVISI LAIN")
+        combined["dpcv"] = combined["dpcv"].fillna("DP")
+        combined["grp"] = combined["grp"].fillna("OTHER")
+        combined["brd"] = combined["brd"].fillna(combined["kode"])
+        combined["space"] = combined["space"].fillna(1).replace(0, 1)
+
+        # Merge Target Harian (TARGET_MONTHLY * PERSEN_TARGET)
+        combined["TAHUN"] = combined["dt"].dt.year
+        combined["BULAN_ANGKA"] = combined["dt"].dt.month
+        combined = combined.merge(
+            df_tm[["TAHUN", "BULAN_ANGKA", "DEPT", "TARGET_BULANAN"]].rename(columns={"DEPT": "kode"}),
+            on=["TAHUN", "BULAN_ANGKA", "kode"], how="left"
+        ).merge(df_tdp[["date", "pct"]], on="date", how="left")
+        combined["tgt"] = np.where(
+            is_counter,
+            (combined["TARGET_BULANAN"].fillna(0) * combined["pct"].fillna(1.0 / 30.0)),
+            0
+        )
+
+        # Distribusikan Traffic & TRX harian ke COUNTER secara proporsional Sales
+        if not df_b.empty:
+            daily_tot = combined[is_counter].groupby("date")["ty"].transform("sum").replace(0, 1)
+            b_map_trf = df_b.set_index("date")["trf"].to_dict()
+            b_map_trx = df_b.set_index("date")["trx"].to_dict()
+            share = np.where(is_counter, (combined["ty"].clip(lower=0) / daily_tot), 0)
+            combined["trf"] = np.round(share * combined["date"].map(b_map_trf).fillna(0))
+            combined["trx"] = np.round(share * combined["date"].map(b_map_trx).fillna(0))
+        else:
+            combined["trf"] = 0
+            combined["trx"] = 0
+
+        out_cols = ["date","kode","div","dpcv","grp","brd","space","ch","loc","ty","ly_g","ly_f","lw","tgt","qty","trx","trf"]
+        for c in ["ty","ly_g","ly_f","lw","tgt","qty","trx","trf","space"]:
+            combined[c] = combined[c].fillna(0).round(0).astype(int)
+        return combined[out_cols].to_dict(orient="records"), max_date, None
+    except Exception as e:
+        return [], "2026-12-13", str(e)
+
+raw_records, latest_date, load_err = load_gsheets_data()
+
+if load_err:
+    st.error(f"Gagal memuat data dari Google Sheets: {load_err}. Pastikan link spreadsheet sudah diatur 'Anyone with the link can view'.")
+    st.stop()
+
 data_json = json.dumps(raw_records)
+
+# Hitung default tanggal berdasarkan data terbaru di Google Sheets
+latest_dt = pd.to_datetime(latest_date)
+mtd_from = latest_dt.replace(day=1).strftime("%Y-%m-%d")
+week_start = (latest_dt - pd.Timedelta(days=latest_dt.dayofweek)).strftime("%Y-%m-%d")
+week_end = (latest_dt - pd.Timedelta(days=latest_dt.dayofweek) + pd.Timedelta(days=6)).strftime("%Y-%m-%d")
+lw_start = (pd.to_datetime(week_start) - pd.Timedelta(days=7)).strftime("%Y-%m-%d")
+lw_end = (pd.to_datetime(week_end) - pd.Timedelta(days=7)).strftime("%Y-%m-%d")
+l2w_start = (pd.to_datetime(week_start) - pd.Timedelta(days=14)).strftime("%Y-%m-%d")
+l2w_end = (pd.to_datetime(week_end) - pd.Timedelta(days=14)).strftime("%Y-%m-%d")
 
 html_app = f"""
 <!DOCTYPE html>
@@ -143,7 +250,6 @@ html_app = f"""
     background: #0B1222; color: #E2E8F0; font-size: 12.5px;
     overflow-y: auto;
   }}
-  /* HEADER */
   .header {{
     display: flex; justify-content: space-between; align-items: center;
     padding-bottom: 14px; border-bottom: 1px solid #1E293B; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;
@@ -163,8 +269,6 @@ html_app = f"""
   }}
   .btn-top:hover {{ background: #1E3256; }}
   .btn-top.primary {{ background: #FFFFFF; color: #0F172A; border-color: #FFFFFF; font-weight: 700; }}
-
-  /* FILTER PANEL */
   .filter-row {{ display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px; }}
   .fg {{ display: flex; flex-direction: column; gap: 4px; }}
   .fg label {{ font-size: 10px; font-weight: 700; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.5px; }}
@@ -179,8 +283,6 @@ html_app = f"""
     background: #111C33; border: 1px solid #243554; color: #F1F5F9;
     padding: 7px 10px; border-radius: 7px; font-size: 12px; outline: none; min-width: 120px;
   }}
-
-  /* MULTI-SELECT CHECKBOX DROPDOWN */
   .ms-wrap {{ position: relative; min-width: 190px; }}
   .ms-btn {{
     width: 100%; background: #111C33; border: 1px solid #243554; color: #F1F5F9;
@@ -206,9 +308,8 @@ html_app = f"""
   .ms-item {{ display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px; cursor: pointer; font-size: 11.5px; color: #CBD5E1; }}
   .ms-item:hover {{ background: #1B2B4B; }}
   .ms-item input {{ accent-color: #60A5FA; cursor: pointer; }}
-
-  .sim-banner {{
-    background: #1F2418; border: 1px solid #6B5D1E; color: #FDE047;
+  .live-banner {{
+    background: #102A24; border: 1px solid #1E6B52; color: #6EE7B7;
     padding: 8px 14px; border-radius: 8px; font-size: 11.5px; margin: 10px 0 12px 0;
   }}
   .card {{ background: #111C33; border: 1px solid #213252; border-radius: 11px; padding: 16px; margin-bottom: 14px; }}
@@ -222,7 +323,6 @@ html_app = f"""
   .legend {{ display: flex; gap: 14px; font-size: 11px; color: #CBD5E1; align-items: center; }}
   .lg-dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }}
   .lg-line {{ display: inline-block; width: 14px; height: 2px; margin-right: 4px; vertical-align: middle; }}
-
   .kpi-grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 10px; margin-bottom: 10px; }}
   .kpi-card {{ background: #111C33; border: 1px solid #213252; border-radius: 10px; padding: 12px 13px; }}
   .kpi-lbl {{ font-size: 10.5px; color: #94A3B8; margin-bottom: 5px; }}
@@ -234,7 +334,6 @@ html_app = f"""
     padding: 9px 14px; font-size: 12px; color: #CBD5E1; display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 14px;
   }}
   .runrate-bar b {{ color: #FFFFFF; }}
-
   .tbl-wrap {{ overflow-x: auto; border: 1px solid #213252; border-radius: 9px; background: #0E172A; margin-bottom: 12px; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 11.8px; }}
   th {{
@@ -263,12 +362,10 @@ html_app = f"""
     padding: 5px 11px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
   }}
   .hint {{ font-size: 11px; color: #94A3B8; margin-bottom: 8px; }}
-
   .donut-grid {{ display: grid; grid-template-columns: 260px 1fr; gap: 24px; align-items: center; }}
   .ch-row {{ display: flex; justify-content: space-between; align-items: center; padding: 10px 0; border-bottom: 1px solid #1E2D4A; font-size: 12.5px; }}
   .ch-row:last-child {{ border-bottom: none; }}
   .ch-dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }}
-
   .ana-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; margin-bottom: 24px; }}
   .ana-box {{ background: #0E172A; border: 1px solid #213252; border-radius: 10px; padding: 14px 16px; }}
   .ana-box.pos-b {{ border-top: 3px solid #22C55E; }}
@@ -277,18 +374,15 @@ html_app = f"""
   .ana-title {{ font-size: 13px; font-weight: 800; margin-bottom: 10px; }}
   .ana-box ul, .ana-box ol {{ margin: 0; padding-left: 16px; color: #CBD5E1; line-height: 1.55; font-size: 11.8px; }}
   .ana-box li {{ margin-bottom: 6px; }}
-
   #chart-tip {{
     display: none; position: fixed; z-index: 200; pointer-events: none;
     background: #0F172A; border: 1px solid #3B82F6; border-radius: 8px;
     padding: 9px 12px; font-size: 11.5px; color: #E2E8F0; box-shadow: 0 10px 25px rgba(0,0,0,0.6);
   }}
-
-  /* PERBAIKAN PRINT PDF A4 & A3 AGAR FULL TIDAK TERPOTONG */
   @media print {{
     * {{ -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }}
     html, body {{ width: 100% !important; margin: 0 !important; padding: 4px !important; background: #0B1222 !important; overflow: visible !important; }}
-    .h-actions, .filter-row, .sim-banner, .ctrl-btns, .hint {{ display: none !important; }}
+    .h-actions, .filter-row, .live-banner, .ctrl-btns, .hint {{ display: none !important; }}
     .tbl-wrap {{ overflow: visible !important; page-break-inside: avoid; }}
     table {{ font-size: 8.5px !important; width: 100% !important; table-layout: auto !important; }}
     th, td {{ padding: 4px 5px !important; white-space: normal !important; }}
@@ -302,7 +396,7 @@ html_app = f"""
 <div class="header">
   <div>
     <div class="h-title">Retail Executive Intelligence Dashboard 2027</div>
-    <div class="h-sub">Data penjualan terakhir: 13 Des 2026 • Kalender Gregorian (sama tanggal) &amp; Fiscal (−364 hari / hari ke hari)</div>
+    <div class="h-sub">Terhubung langsung ke Google Sheets • Data terakhir: {latest_date} • Gregorian &amp; Fiscal (−364 hari)</div>
   </div>
   <div class="h-actions">
     <div class="seg-tab" id="page-tabs">
@@ -317,7 +411,6 @@ html_app = f"""
   </div>
 </div>
 
-<!-- FILTER BARIS 1 -->
 <div class="filter-row">
   <div class="fg">
     <label>Periode</label>
@@ -328,18 +421,16 @@ html_app = f"""
       <button data-p="ytd">YTD</button>
     </div>
   </div>
-  <div class="fg"><label>Tahun</label><select id="f-year"><option value="2026" selected>2026</option></select></div>
-  <div class="fg"><label>Bulan</label><select id="f-month"><option value="12" selected>Desember</option><option value="11">November</option></select></div>
   <div class="fg">
     <label>Minggu (Senin–Minggu)</label>
     <select id="f-week">
-      <option value="2026-12-07|2026-12-13" selected>Week-50 • 7 Des — 13 Des</option>
-      <option value="2026-11-30|2026-12-06">Week-49 • 30 Nov — 6 Des</option>
-      <option value="2026-11-23|2026-11-29">Week-48 • 23 Nov — 29 Nov</option>
+      <option value="{week_start}|{week_end}" selected>Minggu Ini ({week_start} — {week_end})</option>
+      <option value="{lw_start}|{lw_end}">Minggu Lalu ({lw_start} — {lw_end})</option>
+      <option value="{l2w_start}|{l2w_end}">2 Minggu Lalu ({l2w_start} — {l2w_end})</option>
     </select>
   </div>
-  <div class="fg"><label>Dari</label><input type="date" id="f-from" value="2026-12-01"></div>
-  <div class="fg"><label>Sampai</label><input type="date" id="f-to" value="2026-12-10"></div>
+  <div class="fg"><label>Dari</label><input type="date" id="f-from" value="{mtd_from}"></div>
+  <div class="fg"><label>Sampai</label><input type="date" id="f-to" value="{latest_date}"></div>
   <div class="fg">
     <label>Kalender</label>
     <div class="btn-grp" id="cal-grp">
@@ -349,7 +440,6 @@ html_app = f"""
   </div>
 </div>
 
-<!-- FILTER BARIS 2 -->
 <div class="filter-row">
   <div class="fg"><label>Divisi</label><div class="ms-wrap" id="ms-div"></div></div>
   <div class="fg"><label>DP / CV</label><select id="f-dpcv" style="min-width:140px;"><option value="ALL">DP + CV</option><option value="DP">DP</option><option value="CV">CV</option></select></div>
@@ -357,13 +447,12 @@ html_app = f"""
   <div class="fg"><label>Brand (Multi-Ceklis)</label><div class="ms-wrap" id="ms-brd"></div></div>
 </div>
 
-<div class="sim-banner">
-  ⚠ Mode <b>Gregorian</b> membandingkan <b>tanggal yang sama</b> tahun lalu. Mode <b>Fiscal</b> membandingkan <b>hari ke hari yang setara (−364 hari / 52 minggu)</b>.
+<div class="live-banner">
+  ✅ <b>LIVE GOOGLE SHEETS</b> — Terhubung ke database <b>Template_Executive_Retail_2027_V9</b> (Data terbaru: {latest_date}). Total baris aktif yang dimuat: <b>{len(raw_records):,}</b> baris.
 </div>
 
 <div style="font-size:11.5px;color:#94A3B8;margin-bottom:10px;" id="period-info"></div>
 
-<!-- HALAMAN 1: SUMMARY -->
 <div id="page-summary">
   <div class="card">
     <div class="card-title-row">
@@ -400,7 +489,7 @@ html_app = f"""
     <button onclick="expandAll('ch')">Buka semua</button>
     <button onclick="collapseAll('ch')">Tutup semua</button>
   </div>
-  <div class="hint">Klik tanda + pada channel untuk melihat <b>DIVISI 1–4 → DP/CV → Group → Brand</b> (saat Weekly tampil <b>TW vs LW vs LY</b>).</div>
+  <div class="hint">Klik tanda + pada channel untuk melihat <b>DIVISI → DP/CV → Group → Brand</b> (saat Weekly tampil <b>TW vs LW vs LY</b>).</div>
   <div class="tbl-wrap"><table id="ch-tree-table"></table></div>
 
   <div class="sec-title">Indikator Bisnis per Channel</div>
@@ -414,7 +503,6 @@ html_app = f"""
   <div class="hint">Klik tanda + untuk membuka bertingkat: Divisi → DP/CV → Group → Brand. Dilengkapi <b>TOTAL DP STORE</b>, <b>TOTAL CV STORE</b>, dan <b>GRAND TOTAL STORE</b>.</div>
   <div class="tbl-wrap"><table id="perf-table"></table></div>
 
-  <!-- KHUSUS WEEKLY: SALES PER HARI (SENIN-MINGGU) -->
   <div id="weekly-daily-wrap" style="display:none;">
     <div class="sec-title">Sales per Hari (Senin–Minggu) <span class="sub">(TW vs LW vs LY)</span></div>
     <div class="tbl-wrap"><table id="weekly-daily-table"></table></div>
@@ -427,7 +515,6 @@ html_app = f"""
   <div class="ana-grid" id="ana-grid"></div>
 </div>
 
-<!-- HALAMAN 2: BRAND PERFORMANCE -->
 <div id="page-brand" style="display:none;">
   <div style="display:flex;align-items:center;gap:10px;margin-bottom:12px;">
     <span style="font-size:11px;font-weight:700;color:#94A3B8;text-transform:uppercase;">Bottom 10 By</span>
@@ -457,7 +544,7 @@ html_app = f"""
 
 <script>
 const RAW = {data_json};
-const CH_ORDER = ["COUNTER", "BAZAAR", "SHOP & TALK", "B2B"];
+const CH_ORDER = [...new Set(["COUNTER", "BAZAAR", "SHOP & TALK", "B2B", ...RAW.map(r=>r.ch)])];
 const CH_COLORS = {{ "COUNTER": "#7AA2F7", "BAZAAR": "#34D399", "SHOP & TALK": "#FBBF24", "B2B": "#C084FC" }};
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const HARI_S = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
@@ -465,7 +552,7 @@ const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt
 
 let state = {{
   tab: "summary", b10By: "ach", periode: "mtd", cal: "Gregorian",
-  from: "2026-12-01", to: "2026-12-10",
+  from: "{mtd_from}", to: "{latest_date}",
   selDiv: new Set(), dpcv: "ALL", selGrp: new Set(), selBrd: new Set(),
   expCh: new Set(), expChBi: new Set(["COUNTER"]), expPerf: new Set()
 }};
@@ -576,6 +663,7 @@ function renderTrend(rows) {{
   document.getElementById("lg-lw").style.display = isW ? "inline" : "none";
   const byDate = {{}};
   rows.forEach(r => {{
+    if (r.ch !== "COUNTER") return;
     if (!byDate[r.date]) byDate[r.date] = {{ ty:0, ly:0, lw:0, tgt:0 }};
     byDate[r.date].ty+=r.ty; byDate[r.date].ly+=(isF?r.ly_f:r.ly_g); byDate[r.date].lw+=r.lw; byDate[r.date].tgt+=r.tgt;
   }});
@@ -623,7 +711,7 @@ function renderTrend(rows) {{
 
 function renderBrandPage(rows, totalSales) {{
   const map = {{}};
-  rows.forEach(r => {{
+  rows.filter(r=>r.ch==="COUNTER").forEach(r => {{
     if (!map[r.kode]) map[r.kode] = {{ kode:r.kode, div:r.div, dpcv:r.dpcv, grp:r.grp, brd:r.brd, rows:[] }};
     map[r.kode].rows.push(r);
   }});
@@ -661,13 +749,14 @@ function renderBrandPage(rows, totalSales) {{
 
 function renderAll() {{
   const isW = state.periode === "weekly";
-  const rows = getFiltered();
+  const allRows = getFiltered();
+  const rows = allRows.filter(r=>r.ch==="COUNTER");
   const k = agg(rows);
   document.getElementById("period-info").innerHTML = `Periode TY: <b>${{fmtD(state.from)}} — ${{fmtD(state.to)}}</b> • Kalender: <b>${{state.cal}} (${{state.cal==="Gregorian"?"sama tanggal":"−364 hari / hari ke hari"}})</b>`;
   document.getElementById("ch-period-lbl").textContent = `${{fmtD(state.from)}} — ${{fmtD(state.to)}}`;
 
-  renderBrandPage(rows, k.ty);
-  renderTrend(rows);
+  renderBrandPage(allRows, k.ty);
+  renderTrend(allRows);
 
   const tgtFull = state.periode==="mtd" ? k.tgt * 3.1 : (isW ? k.tgt * 4.4 : k.tgt);
   const sisaTgt = Math.max(0, tgtFull - k.ty);
@@ -690,30 +779,32 @@ function renderAll() {{
   document.getElementById("bi-table").innerHTML = `<thead><tr><th>KPI</th><th>SALES</th><th>TRAFFIC</th><th>TRX</th><th>QTY</th><th>BAGSIZE</th><th>UPT</th><th>AUR</th><th>CCR</th></tr></thead><tbody>
     <tr><td>LY</td><td>${{fmtValShort(k.ly)}}</td><td>${{fmtInt(k.lyTrf)}}</td><td>${{fmtInt(k.lyTrx)}}</td><td>${{fmtInt(k.lyQty)}}</td><td>${{fmtInt(lyBag)}}</td><td>${{lyUpt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(lyAur)}}</td><td>${{fmtPct(lyCcr)}}</td></tr>
     <tr style="font-weight:800;color:#FFF;"><td>TY</td><td>${{fmtValShort(k.ty)}}</td><td>${{fmtInt(k.trf)}}</td><td>${{fmtInt(k.trx)}}</td><td>${{fmtInt(k.qty)}}</td><td>${{fmtInt(k.bag)}}</td><td>${{k.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(k.aur)}}</td><td>${{fmtPct(k.ccr)}}</td></tr>
-    <tr><td>GROWTH</td><td class="${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</td><td class="${{gCls((k.trf-k.lyTrf)/k.lyTrf*100)}}">${{fmtPct((k.trf-k.lyTrf)/k.lyTrf*100,true)}}</td><td class="${{gCls((k.trx-k.lyTrx)/k.lyTrx*100)}}">${{fmtPct((k.trx-k.lyTrx)/k.lyTrx*100,true)}}</td><td class="${{gCls((k.qty-k.lyQty)/k.lyQty*100)}}">${{fmtPct((k.qty-k.lyQty)/k.lyQty*100,true)}}</td><td class="${{gCls((k.bag-lyBag)/lyBag*100)}}">${{fmtPct((k.bag-lyBag)/lyBag*100,true)}}</td><td class="${{gCls((k.upt-lyUpt)/lyUpt*100)}}">${{fmtPct((k.upt-lyUpt)/lyUpt*100,true)}}</td><td class="${{gCls((k.aur-lyAur)/lyAur*100)}}">${{fmtPct((k.aur-lyAur)/lyAur*100,true)}}</td><td class="${{gCls(k.ccr-lyCcr)}}">${{(k.ccr-lyCcr>=0?"+":"")+(k.ccr-lyCcr).toFixed(1).replace(".",",")}} pp</td></tr></tbody>`;
+    <tr><td>GROWTH</td><td class="${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</td><td class="${{gCls((k.trf-k.lyTrf)/(k.lyTrf||1)*100)}}">${{fmtPct((k.trf-k.lyTrf)/(k.lyTrf||1)*100,true)}}</td><td class="${{gCls((k.trx-k.lyTrx)/(k.lyTrx||1)*100)}}">${{fmtPct((k.trx-k.lyTrx)/(k.lyTrx||1)*100,true)}}</td><td class="${{gCls((k.qty-k.lyQty)/(k.lyQty||1)*100)}}">${{fmtPct((k.qty-k.lyQty)/(k.lyQty||1)*100,true)}}</td><td class="${{gCls((k.bag-lyBag)/(lyBag||1)*100)}}">${{fmtPct((k.bag-lyBag)/(lyBag||1)*100,true)}}</td><td class="${{gCls((k.upt-lyUpt)/(lyUpt||1)*100)}}">${{fmtPct((k.upt-lyUpt)/(lyUpt||1)*100,true)}}</td><td class="${{gCls((k.aur-lyAur)/(lyAur||1)*100)}}">${{fmtPct((k.aur-lyAur)/(lyAur||1)*100,true)}}</td><td class="${{gCls(k.ccr-lyCcr)}}">${{(k.ccr-lyCcr>=0?"+":"")+(k.ccr-lyCcr).toFixed(1).replace(".",",")}} pp</td></tr></tbody>`;
 
   // Donut
+  const totCh = agg(allRows);
   const R=86, C=2*Math.PI*R; let offset=0, dSvg="", chLeg="";
   CH_ORDER.forEach(ch => {{
-    const cm = agg(rows.filter(r=>r.ch===ch)), pct = k.ty>0?cm.ty/k.ty*100:0, dash=(pct/100)*C;
-    dSvg += `<circle cx="120" cy="120" r="${{R}}" fill="none" stroke="${{CH_COLORS[ch]}}" stroke-width="26" stroke-dasharray="${{dash}} ${{C-dash}}" stroke-dashoffset="${{-offset}}" transform="rotate(-90 120 120)"/>`;
+    const cm = agg(allRows.filter(r=>r.ch===ch));
+    if (cm.ty === 0) return;
+    const pct = totCh.ty>0?cm.ty/totCh.ty*100:0, dash=(pct/100)*C;
+    dSvg += `<circle cx="120" cy="120" r="${{R}}" fill="none" stroke="${{CH_COLORS[ch]||'#64748B'}}" stroke-width="26" stroke-dasharray="${{dash}} ${{C-dash}}" stroke-dashoffset="${{-offset}}" transform="rotate(-90 120 120)"/>`;
     offset += dash;
-    chLeg += `<div class="ch-row"><div><span class="ch-dot" style="background:${{CH_COLORS[ch]}}"></span><b>${{ch}}</b></div><div><span style="color:#94A3B8;margin-right:18px;">${{fmtRpShort(cm.ty)}}</span><b>${{fmtPct(pct)}}</b></div></div>`;
+    chLeg += `<div class="ch-row"><div><span class="ch-dot" style="background:${{CH_COLORS[ch]||'#64748B'}}"></span><b>${{ch}}</b></div><div><span style="color:#94A3B8;margin-right:18px;">${{fmtRpShort(cm.ty)}}</span><b>${{fmtPct(pct)}}</b></div></div>`;
   }});
-  dSvg += `<text x="120" y="112" text-anchor="middle" fill="#94A3B8" font-size="11">Total Sales</text><text x="120" y="135" text-anchor="middle" fill="#FFF" font-size="18" font-weight="800">${{fmtValShort(k.ty)}}</text>`;
+  dSvg += `<text x="120" y="112" text-anchor="middle" fill="#94A3B8" font-size="11">Total Sales</text><text x="120" y="135" text-anchor="middle" fill="#FFF" font-size="18" font-weight="800">${{fmtValShort(totCh.ty)}}</text>`;
   document.getElementById("donut-svg").innerHTML = dSvg;
   document.getElementById("ch-legend").innerHTML = chLeg;
 
-  // CHANNEL / DIVISI (+ TW vs LW vs LY saat Weekly)
-  const lwColsHdr = isW ? `<th>SALES LW</th><th>vs LW %</th>` : ``;
-  const lwColsRow = m => isW ? `<td>${{fmtValShort(m.lw)}}</td><td class="${{gCls(m.grLw)}}">${{fmtPct(m.grLw,true)}}</td>` : ``;
+  // CHANNEL / DIVISI
+  const divList = [...new Set(allRows.map(r=>r.div))].sort();
   let chTreeHtml = `<thead><tr><th>CHANNEL / DIVISI</th>${{isW?"<th>SALES LW</th>":""}}<th>SALES LY</th><th>SALES TY</th>${{isW?"<th>vs LW %</th>":""}}<th>vs LY %</th><th>O/U</th></tr></thead><tbody>`;
   function chCols(m) {{ return `${{isW?`<td>${{fmtValShort(m.lw)}}</td>`:""}}<td>${{fmtValShort(m.ly)}}</td><td>${{fmtValShort(m.ty)}}</td>${{isW?`<td class="${{gCls(m.grLw)}}">${{fmtPct(m.grLw,true)}}</td>`:""}}<td class="${{gCls(m.gr)}}">${{fmtPct(m.gr,true)}}</td><td class="${{gCls(m.ou)}}">${{fmtValShort(m.ou)}}</td>`; }}
   CH_ORDER.forEach(ch => {{
-    const cRows = rows.filter(r=>r.ch===ch); if (!cRows.length) return;
+    const cRows = allRows.filter(r=>r.ch===ch); if (!cRows.length) return;
     const cm = agg(cRows), open = state.expCh.has(ch);
     chTreeHtml += `<tr class="lvl-0" onclick="toggleSet('ch','${{ch}}')"><td><span class="tg">${{open?"−":"+"}}</span>${{ch}}</td>${{chCols(cm)}}</tr>`;
-    if (open) ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(dv => {{
+    if (open) divList.forEach(dv => {{
       const dRows = cRows.filter(r=>r.div===dv); if (!dRows.length) return;
       const dm = agg(dRows), k1 = ch+"|"+dv, o1 = state.expCh.has(k1);
       chTreeHtml += `<tr class="lvl-1" onclick="toggleSet('ch','${{k1}}')"><td style="padding-left:22px;"><span class="tg">${{o1?"−":"+"}}</span>${{dv}}</td>${{chCols(dm)}}</tr>`;
@@ -731,13 +822,13 @@ function renderAll() {{
       }});
     }});
   }});
-  chTreeHtml += `<tr class="grand-total"><td>TOTAL CHANNEL</td>${{chCols(k)}}</tr></tbody>`;
+  chTreeHtml += `<tr class="grand-total"><td>TOTAL CHANNEL</td>${{chCols(totCh)}}</tr></tbody>`;
   document.getElementById("ch-tree-table").innerHTML = chTreeHtml;
 
-  // Indikator Bisnis per Channel (+ baris LW saat Weekly)
+  // Indikator Bisnis per Channel
   let cbiHtml = `<thead><tr><th>CHANNEL</th><th>PERIODE</th><th>SALES</th><th>TRX</th><th>QTY</th><th>BAGSIZE</th><th>UPT</th><th>AUR</th></tr></thead><tbody>`;
   CH_ORDER.forEach(ch => {{
-    const cRows = rows.filter(r=>r.ch===ch); if (!cRows.length) return;
+    const cRows = allRows.filter(r=>r.ch===ch); if (!cRows.length) return;
     const cm = agg(cRows), open = state.expChBi.has(ch);
     const lyB=cm.lyTrx>0?cm.ly/cm.lyTrx:0, lyU=cm.lyTrx>0?cm.lyQty/cm.lyTrx:0, lyA=cm.lyQty>0?cm.ly/cm.lyQty:0;
     const lwB=cm.lwTrx>0?cm.lw/cm.lwTrx:0, lwU=cm.lwTrx>0?cm.lwQty/cm.lwTrx:0, lwA=cm.lwQty>0?cm.lw/cm.lwQty:0;
@@ -745,19 +836,18 @@ function renderAll() {{
     if (open) {{
       if (isW) cbiHtml += `<tr class="lvl-2"><td></td><td style="color:#34D399">LW</td><td>${{fmtValShort(cm.lw)}}</td><td>${{fmtInt(cm.lwTrx)}}</td><td>${{fmtInt(cm.lwQty)}}</td><td>${{fmtInt(lwB)}}</td><td>${{lwU.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(lwA)}}</td></tr>`;
       cbiHtml += `<tr class="lvl-2"><td></td><td style="color:#94A3B8">LY</td><td>${{fmtValShort(cm.ly)}}</td><td>${{fmtInt(cm.lyTrx)}}</td><td>${{fmtInt(cm.lyQty)}}</td><td>${{fmtInt(lyB)}}</td><td>${{lyU.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(lyA)}}</td></tr>`;
-      cbiHtml += `<tr class="lvl-3"><td></td><td style="color:#94A3B8">vs LY %</td><td class="${{gCls(cm.gr)}}">${{fmtPct(cm.gr,true)}}</td><td class="${{gCls((cm.trx-cm.lyTrx)/cm.lyTrx*100)}}">${{fmtPct((cm.trx-cm.lyTrx)/cm.lyTrx*100,true)}}</td><td class="${{gCls((cm.qty-cm.lyQty)/cm.lyQty*100)}}">${{fmtPct((cm.qty-cm.lyQty)/cm.lyQty*100,true)}}</td><td class="${{gCls((cm.bag-lyB)/lyB*100)}}">${{fmtPct((cm.bag-lyB)/lyB*100,true)}}</td><td class="${{gCls((cm.upt-lyU)/lyU*100)}}">${{fmtPct((cm.upt-lyU)/lyU*100,true)}}</td><td class="${{gCls((cm.aur-lyA)/lyA*100)}}">${{fmtPct((cm.aur-lyA)/lyA*100,true)}}</td></tr>`;
     }}
   }});
-  cbiHtml += `<tr class="grand-total"><td>TOTAL CHANNEL</td><td>TY</td><td>${{fmtValShort(k.ty)}}</td><td>${{fmtInt(k.trx)}}</td><td>${{fmtInt(k.qty)}}</td><td>${{fmtInt(k.bag)}}</td><td>${{k.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(k.aur)}}</td></tr></tbody>`;
+  cbiHtml += `<tr class="grand-total"><td>TOTAL CHANNEL</td><td>TY</td><td>${{fmtValShort(totCh.ty)}}</td><td>${{fmtInt(totCh.trx)}}</td><td>${{fmtInt(totCh.qty)}}</td><td>${{fmtInt(totCh.bag)}}</td><td>${{totCh.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(totCh.aur)}}</td></tr></tbody>`;
   document.getElementById("ch-bi-table").innerHTML = cbiHtml;
 
-  // Sales Performance (+ TW vs LW vs LY saat Weekly)
+  // Sales Performance
   const tm = state.periode==="mtd" ? 3.1 : (isW ? 4.4 : 1);
   let pHtml = `<thead><tr><th>DIVISI / TYPE</th>${{isW?"<th>SALES LW</th>":""}}<th>SALES LY</th><th>SALES TY</th>${{isW?"<th>vs LW %</th>":""}}<th>vs LY %</th><th>O/U</th><th>TARGET FULL</th><th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th><th>KONTRI %</th><th>PRODUCTIVITY</th></tr></thead><tbody>`;
   function pCols(m) {{
     return `${{isW?`<td>${{fmtValShort(m.lw)}}</td>`:""}}<td>${{fmtValShort(m.ly)}}</td><td>${{fmtValShort(m.ty)}}</td>${{isW?`<td class="${{gCls(m.grLw)}}">${{fmtPct(m.grLw,true)}}</td>`:""}}<td class="${{gCls(m.gr)}}">${{fmtPct(m.gr,true)}}</td><td class="${{gCls(m.ou)}}">${{fmtValShort(m.ou)}}</td><td>${{fmtValShort(m.tgt*tm)}}</td><td>${{fmtValShort(m.tgt)}}</td><td class="${{aCls(m.ach)}}">${{fmtPct(m.ach)}}</td><td class="${{gCls(m.gap)}}">${{fmtValShort(m.gap)}}</td><td>${{fmtPct(k.ty>0?m.ty/k.ty*100:0)}}</td><td>${{fmtInt(m.prod)}}</td>`;
   }}
-  ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(dv => {{
+  divList.forEach(dv => {{
     const dRows = rows.filter(r=>r.div===dv); if (!dRows.length) return;
     const dm = agg(dRows), open = state.expPerf.has(dv);
     pHtml += `<tr class="lvl-0" onclick="toggleSet('perf','${{dv}}')"><td><span class="tg">${{open?"−":"+"}}</span>${{dv}}</td>${{pCols(dm)}}</tr>`;
@@ -800,48 +890,31 @@ function renderAll() {{
   }}
 
   // Bazaar per Lokasi
-  const bRows = rows.filter(r=>r.ch==="BAZAAR"), bmTot = agg(bRows);
+  const bRows = allRows.filter(r=>r.ch==="BAZAAR"), bmTot = agg(bRows);
+  const locs = [...new Set(bRows.map(r=>r.loc).filter(Boolean))];
   let bazHtml = `<thead><tr><th>LOKASI BAZAAR</th><th>SALES LY</th><th>SALES TY</th><th>GROWTH %</th><th>O/U</th><th>KONTRI thd BAZAAR</th></tr></thead><tbody>`;
-  ["GF In front of Hyfresh", "Tenth Avenue"].forEach(loc => {{
+  locs.forEach(loc => {{
     const lm = agg(bRows.filter(r=>r.loc===loc));
     bazHtml += `<tr><td>${{loc}}</td><td>${{fmtValShort(lm.ly)}}</td><td>${{fmtValShort(lm.ty)}}</td><td class="${{gCls(lm.gr)}}">${{fmtPct(lm.gr,true)}}</td><td class="${{gCls(lm.ou)}}">${{fmtValShort(lm.ou)}}</td><td>${{fmtPct(bmTot.ty>0?lm.ty/bmTot.ty*100:0)}}</td></tr>`;
   }});
   bazHtml += `<tr class="grand-total"><td>TOTAL BAZAAR</td><td>${{fmtValShort(bmTot.ly)}}</td><td>${{fmtValShort(bmTot.ty)}}</td><td class="${{gCls(bmTot.gr)}}">${{fmtPct(bmTot.gr,true)}}</td><td class="${{gCls(bmTot.ou)}}">${{fmtValShort(bmTot.ou)}}</td><td>100,0%</td></tr></tbody>`;
   document.getElementById("baz-table").innerHTML = bazHtml;
 
-  // Analisis Data & Action Plan (Detail Eksekutif)
+  // Analisis Data & Action Plan
   const brdStats = [...new Set(rows.map(r=>r.brd))].map(b => ({{ b, ...agg(rows.filter(r=>r.brd===b)) }}));
   const topUp = [...brdStats].sort((a,b)=>b.ou-a.ou).slice(0,3);
   const topDown = [...brdStats].sort((a,b)=>a.ou-b.ou).slice(0,3);
   const topProd = [...brdStats].sort((a,b)=>b.prod-a.prod).slice(0,2);
   const achOk = brdStats.filter(x=>x.ach>=100).length;
   const achLow = brdStats.filter(x=>x.ach<85).sort((a,b)=>a.ach-b.ach);
-  const chStats = CH_ORDER.map(ch => ({{ ch, ...agg(rows.filter(r=>r.ch===ch)) }})).filter(x=>x.ty>0);
-  const bestCh = [...chStats].sort((a,b)=>b.gr-a.gr)[0];
-  const worstCh = [...chStats].sort((a,b)=>a.gr-b.gr)[0];
+  const chStats = CH_ORDER.map(ch => ({{ ch, ...agg(allRows.filter(r=>r.ch===ch)) }})).filter(x=>x.ty>0);
+  const bestCh = [...chStats].sort((a,b)=>b.ty-a.ty)[0];
   const gTrf = k.lyTrf>0 ? (k.trf-k.lyTrf)/k.lyTrf*100 : 0;
   const gTrx = k.lyTrx>0 ? (k.trx-k.lyTrx)/k.lyTrx*100 : 0;
   const gBag = lyBag>0 ? (k.bag-lyBag)/lyBag*100 : 0;
   const gUpt = lyUpt>0 ? (k.upt-lyUpt)/lyUpt*100 : 0;
   const gAur = lyAur>0 ? (k.aur-lyAur)/lyAur*100 : 0;
   const dCcr = k.ccr - lyCcr;
-
-  const kpiPos = [];
-  if (gTrf >= 0) kpiPos.push(`Traffic <b>+${{gTrf.toFixed(1).replace(".",",")}}%</b>`);
-  if (gTrx >= 0) kpiPos.push(`TRX <b>+${{gTrx.toFixed(1).replace(".",",")}}%</b>`);
-  if (gBag >= 0) kpiPos.push(`Bagsize <b>+${{gBag.toFixed(1).replace(".",",")}}%</b>`);
-  if (gUpt >= 0) kpiPos.push(`UPT <b>+${{gUpt.toFixed(1).replace(".",",")}}%</b>`);
-  if (gAur >= 0) kpiPos.push(`AUR <b>+${{gAur.toFixed(1).replace(".",",")}}%</b>`);
-  if (dCcr >= 0) kpiPos.push(`CCR <b>+${{dCcr.toFixed(1).replace(".",",")}} pp</b>`);
-
-  const kpiNeg = [];
-  if (gTrf < 0) kpiNeg.push(`Traffic <b>${{gTrf.toFixed(1).replace(".",",")}}%</b>`);
-  if (gTrx < 0) kpiNeg.push(`TRX <b>${{gTrx.toFixed(1).replace(".",",")}}%</b>`);
-  if (gBag < 0) kpiNeg.push(`Bagsize <b>${{gBag.toFixed(1).replace(".",",")}}%</b>`);
-  if (gUpt < 0) kpiNeg.push(`UPT <b>${{gUpt.toFixed(1).replace(".",",")}}%</b>`);
-  if (gAur < 0) kpiNeg.push(`AUR <b>${{gAur.toFixed(1).replace(".",",")}}%</b>`);
-  if (dCcr < 0) kpiNeg.push(`CCR <b>${{dCcr.toFixed(1).replace(".",",")}} pp</b>`);
-
   const runRateDay = sisaHari > 0 ? sisaTgt / sisaHari : 0;
 
   document.getElementById("ana-grid").innerHTML = `
@@ -851,9 +924,8 @@ function renderAll() {{
         <li><b>Target &amp; Run-Rate:</b> Achievement <b>${{fmtPct(k.ach)}}</b> dengan gap <b>${{fmtRpShort(k.gap)}}</b> terhadap target berjalan (${{fmtRpShort(k.tgt)}}).</li>
         ${{isW ? `<li><b>Momentum Mingguan (WoW):</b> Sales TW <b>${{fmtRpShort(k.ty)}}</b> vs LW <b>${{fmtRpShort(k.lw)}}</b> (<b>${{fmtPct(k.grLw,true)}}</b>).</li>` : ""}}
         <li><b>Top Brand Kontributor Naik (vs LY):</b> ${{topUp.map(x=>`<b>${{x.b}}</b> (+${{fmtRpShort(x.ou)}} / ${{fmtPct(x.gr,true)}})`).join("; ")}}.</li>
-        <li><b>Kualitas Brand:</b> <b>${{achOk}} dari ${{brdStats.length}} brand</b> sudah mencapai &ge;100% target. Produktivitas space tertinggi: ${{topProd.map(x=>`<b>${{x.b}}</b> (${{fmtInt(x.prod)}}/m²)`).join(", ")}}.</li>
-        <li><b>Channel Terbaik:</b> <b>${{bestCh ? bestCh.ch : "-"}}</b> (${{bestCh ? fmtPct(bestCh.gr,true) : "-"}} vs LY, kontribusi ${{bestCh && k.ty>0 ? fmtPct(bestCh.ty/k.ty*100) : "-"}}).</li>
-        <li><b>Indikator Bisnis Positif:</b> ${{kpiPos.length ? kpiPos.join(", ") : "Belum ada KPI yang naik vs LY."}}</li>
+        <li><b>Kualitas Brand:</b> <b>${{achOk}} dari ${{brdStats.length}} brand</b> mencapai &ge;100% target. Produktivitas tertinggi: ${{topProd.map(x=>`<b>${{x.b}}</b> (${{fmtInt(x.prod)}}/m²)`).join(", ")}}.</li>
+        <li><b>Channel Utama:</b> <b>${{bestCh ? bestCh.ch : "-"}}</b> (kontribusi ${{bestCh && totCh.ty>0 ? fmtPct(bestCh.ty/totCh.ty*100) : "-"}}).</li>
       </ul>
     </div>
     <div class="ana-box neg-b">
@@ -862,19 +934,16 @@ function renderAll() {{
         <li><b>Gap vs Tahun Lalu (YoY):</b> Sales TY <b>${{fmtRpShort(k.ty)}}</b> vs LY <b>${{fmtRpShort(k.ly)}}</b> (<b>${{fmtPct(k.gr,true)}}</b> / nominal <b>${{fmtRpShort(k.ou)}}</b>).</li>
         <li><b>Top Brand Kontributor Turun (vs LY):</b> ${{topDown.map(x=>`<b>${{x.b}}</b> (${{fmtRpShort(x.ou)}} / ${{fmtPct(x.gr,true)}})`).join("; ")}}.</li>
         <li><b>Brand Underperform (&lt;85% Target):</b> ${{achLow.length ? achLow.slice(0,5).map(x=>`<b>${{x.b}}</b> (${{fmtPct(x.ach)}})`).join(", ") : "Tidak ada brand di bawah 85%."}}</li>
-        <li><b>Channel Terlemah:</b> <b>${{worstCh ? worstCh.ch : "-"}}</b> (${{worstCh ? fmtPct(worstCh.gr,true) : "-"}} vs LY, nominal <b>${{worstCh ? fmtRpShort(worstCh.ou) : "-"}}</b>).</li>
-        <li><b>Indikator Bisnis Minus:</b> ${{kpiNeg.length ? kpiNeg.join(", ") : "Seluruh KPI utama tumbuh positif."}}</li>
-        <li><b>Diagnosa Utama:</b> ${{gTrf < 0 ? "Trafik pengunjung melemah — fokus tarik traffic & event." : "Traffic terjaga, namun konversi/nilai transaksi perlu ditingkatkan."}}</li>
+        <li><b>Indikator Bisnis:</b> Traffic <b>${{fmtPct(gTrf,true)}}</b>, TRX <b>${{fmtPct(gTrx,true)}}</b>, Bagsize <b>${{fmtPct(gBag,true)}}</b>, UPT <b>${{fmtPct(gUpt,true)}}</b>, CCR <b>${{(dCcr>=0?"+":"")+dCcr.toFixed(1).replace(".",",")}} pp</b>.</li>
       </ul>
     </div>
     <div class="ana-box act-b">
       <div class="ana-title" style="color:#60A5FA;">Action Plan (Detail &amp; Terukur)</div>
       <ol>
-        <li><b>Recovery Brand Turun (${{topDown.slice(0,2).map(x=>x.b).join(" & ")}}):</b> Lakukan audit ketersediaan size/SKU best-seller, evaluasi harga/promo kompetitor, dan jalankan promo <i>bundling</i> atau <i>special price</i> akhir pekan untuk menahan penurunan.</li>
-        <li><b>Amankan Stok Brand Pemenang (${{topUp.slice(0,2).map(x=>x.b).join(", ")}}):</b> Percepat <i>replenishment</i> dan perluas visual display di area prime agar momentum pertumbuhan tetap terjaga.</li>
-        <li><b>Kejar Target Harian (Run-Rate):</b> Sisa target bulan ini <b>${{fmtRpShort(sisaTgt)}}</b> dalam <b>${{sisaHari}} hari</b> &rarr; wajib capai minimal <b>${{fmtRpShort(runRateDay)}}/hari</b>.</li>
-        <li><b>Perbaikan Channel &amp; Bazaar:</b> Evaluasi efektivitas lokasi <b>${{worstCh ? worstCh.ch : "Bazaar"}}</b>, tambahkan <i>flash deal</i> jam ramai (15.00–20.00), dan dorong tim untuk aktif menawarkan promo <i>Shop &amp; Talk</i> ke member.</li>
-        <li><b>Tingkatkan UPT, Bagsize &amp; CCR di Kasir:</b> Wajibkan <i>add-on selling</i> item aksesoris/fast-moving di area kasir dan briefing harian target konversi SPG untuk mendorong <b>CCR</b> dan <b>UPT</b> naik minggu depan.</li>
+        <li><b>Recovery Brand Turun (${{topDown.slice(0,2).map(x=>x.b).join(" & ")}}):</b> Audit stok size/SKU best-seller, evaluasi promo kompetitor, dan jalankan bundling akhir pekan.</li>
+        <li><b>Amankan Stok Brand Pemenang (${{topUp.slice(0,2).map(x=>x.b).join(", ")}}):</b> Percepat replenishment &amp; perluas display di area prime.</li>
+        <li><b>Kejar Run-Rate Harian:</b> Sisa target <b>${{fmtRpShort(sisaTgt)}}</b> dalam <b>${{sisaHari}} hari</b> &rarr; butuh minimal <b>${{fmtRpShort(runRateDay)}}/hari</b>.</li>
+        <li><b>Dorong UPT &amp; CCR di Kasir:</b> Wajibkan add-on selling aksesoris/fast-moving dan briefing konversi harian SPG.</li>
       </ol>
     </div>`;
 }}
@@ -884,8 +953,9 @@ function toggleSet(kind, key) {{
   if (s.has(key)) s.delete(key); else s.add(key); renderAll();
 }}
 function expandAll(kind) {{
-  if (kind==='ch') CH_ORDER.forEach(ch => {{ state.expCh.add(ch); ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(d => {{ state.expCh.add(ch+"|"+d); state.expCh.add(ch+"|"+d+"|DP"); state.expCh.add(ch+"|"+d+"|CV"); }}); }});
-  if (kind==='perf') ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(d => {{ state.expPerf.add(d); state.expPerf.add(d+"|DP"); state.expPerf.add(d+"|CV"); }});
+  const divList = [...new Set(RAW.map(r=>r.div))];
+  if (kind==='ch') CH_ORDER.forEach(ch => {{ state.expCh.add(ch); divList.forEach(d => {{ state.expCh.add(ch+"|"+d); state.expCh.add(ch+"|"+d+"|DP"); state.expCh.add(ch+"|"+d+"|CV"); }}); }});
+  if (kind==='perf') divList.forEach(d => {{ state.expPerf.add(d); state.expPerf.add(d+"|DP"); state.expPerf.add(d+"|CV"); }});
   renderAll();
 }}
 function collapseAll(kind) {{ if (kind==='ch') state.expCh.clear(); if (kind==='perf') state.expPerf.clear(); renderAll(); }}
@@ -904,10 +974,10 @@ document.querySelectorAll("#periode-grp button").forEach(b => {{
   b.onclick = () => {{
     document.querySelectorAll("#periode-grp button").forEach(x=>x.classList.remove("active")); b.classList.add("active");
     state.periode = b.dataset.p;
-    if (state.periode==="daily") {{ state.from="2026-12-10"; state.to="2026-12-10"; }}
+    if (state.periode==="daily") {{ state.from="{latest_date}"; state.to="{latest_date}"; }}
     else if (state.periode==="weekly") {{ const [wf,wt]=document.getElementById("f-week").value.split("|"); state.from=wf; state.to=wt; }}
-    else if (state.periode==="mtd") {{ state.from="2026-12-01"; state.to="2026-12-10"; }}
-    else {{ state.from="2026-11-01"; state.to="2026-12-10"; }}
+    else if (state.periode==="mtd") {{ state.from="{mtd_from}"; state.to="{latest_date}"; }}
+    else {{ state.from=RAW.reduce((m,r)=>r.date<m?r.date:m, "{latest_date}"); state.to="{latest_date}"; }}
     document.getElementById("f-from").value=state.from; document.getElementById("f-to").value=state.to;
     renderAll();
   }};
@@ -920,7 +990,7 @@ document.getElementById("f-from").onchange = e => {{ state.from=e.target.value; 
 document.getElementById("f-to").onchange = e => {{ state.to=e.target.value; renderAll(); }};
 document.getElementById("f-dpcv").onchange = e => {{ state.dpcv=e.target.value; renderAll(); }};
 
-buildMS("ms-div", "Semua Divisi", ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"], state.selDiv, renderAll);
+buildMS("ms-div", "Semua Divisi", [...new Set(RAW.map(r=>r.div))].sort(), state.selDiv, renderAll);
 buildMS("ms-grp", "Semua Group", [...new Set(RAW.map(r=>r.grp))].sort(), state.selGrp, renderAll);
 buildMS("ms-brd", "Semua Brand", [...new Set(RAW.map(r=>r.brd))].sort(), state.selBrd, renderAll);
 
