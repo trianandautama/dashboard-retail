@@ -6,28 +6,26 @@ import json
 from datetime import datetime, timedelta
 
 # ==========================================
-# KONFIGURASI HALAMAN
+# KONFIGURASI HALAMAN (DARK NAVY EXECUTIVE)
 # ==========================================
 st.set_page_config(
-    page_title="Retail Executive Intelligence Dashboard",
+    page_title="Retail Executive Intelligence Dashboard 2027",
     page_icon="📊",
     layout="wide",
     initial_sidebar_state="collapsed"
 )
 
-# Hilangkan padding default Streamlit agar terlihat seperti web dashboard penuh
 st.markdown("""
 <style>
+    .stApp { background-color: #0B1222; }
     .block-container {
-        padding-top: 1.2rem;
-        padding-bottom: 1.5rem;
-        padding-left: 1.8rem;
-        padding-right: 1.8rem;
+        padding-top: 0.5rem;
+        padding-bottom: 1rem;
+        padding-left: 0.8rem;
+        padding-right: 0.8rem;
         max-width: 100%;
     }
-    header {visibility: hidden;}
-    footer {visibility: hidden;}
-    .main {background-color: #F1F5F9;}
+    header, footer, #MainMenu {visibility: hidden; height: 0;}
 </style>
 """, unsafe_allow_html=True)
 
@@ -36,443 +34,907 @@ st.markdown("""
 # ==========================================
 @st.cache_data(ttl=3600)
 def load_data():
-    """Membuat data simulasi dengan struktur DIVISI 1, 2, 3, 4 -> DP/CV -> Group -> Brand."""
-    np.random.seed(42)
+    np.random.seed(2026)
 
     master_rows = [
-        ("1101", "DIVISI 1", "DP", "Group 1A", "Brand 101"),
-        ("1102", "DIVISI 1", "DP", "Group 1A", "Brand 102"),
-        ("1103", "DIVISI 1", "DP", "Group 1B", "Brand 103"),
-        ("1201", "DIVISI 1", "CV", "Group 1C", "Brand 104"),
-        ("2101", "DIVISI 2", "DP", "Group 2A", "Brand 201"),
-        ("2102", "DIVISI 2", "DP", "Group 2B", "Brand 202"),
-        ("2201", "DIVISI 2", "CV", "Group 2C", "Brand 203"),
-        ("3101", "DIVISI 3", "DP", "Group 3A", "Brand 301"),
-        ("3201", "DIVISI 3", "CV", "Group 3B", "Brand 302"),
-        ("4101", "DIVISI 4", "DP", "Group 4A", "Brand 401"),
-        ("4201", "DIVISI 4", "CV", "Group 4B", "Brand 402"),
+        # (Kode, Divisi, DP/CV, Group, Brand, Space_m2)
+        ("1101", "DIVISI 1", "DP", "MEN CONTEMP CASUAL", "COLE", 140),
+        ("1102", "DIVISI 1", "DP", "MEN YOUNG CASUAL", "NEVADA", 160),
+        ("1103", "DIVISI 1", "DP", "MEN FORMAL", "COLE", 95),
+        ("1201", "DIVISI 1", "CV", "MEN FORMAL", "ARNON BROOK", 60),
+        ("2101", "DIVISI 2", "DP", "LADIES CONTEMP", "ST YVES", 130),
+        ("2102", "DIVISI 2", "DP", "LADIES SHOES", "NEVADA", 110),
+        ("2103", "DIVISI 2", "DP", "HANDBAGS", "NEVADA", 85),
+        ("2201", "DIVISI 2", "CV", "INTIMATE", "YOUNG HEARTS", 70),
+        ("3101", "DIVISI 3", "DP", "SUKO MEN", "SUKO SPORTS MEN", 120),
+        ("3201", "DIVISI 3", "CV", "TRAVEL", "KOOPER", 105),
+        ("3202", "DIVISI 3", "CV", "TRAVEL", "LOJEL", 95),
+        ("3203", "DIVISI 3", "CV", "ACTIVE SHOES", "PRECISE", 80),
+        ("3204", "DIVISI 3", "CV", "FRAGRANCE", "FOXIS", 55),
+        ("4101", "DIVISI 4", "DP", "CHILDREN BOYS", "NEVADA KIDS", 100),
+        ("4102", "DIVISI 4", "DP", "CHILDREN GIRLS", "LITTLE M", 95),
+        ("4201", "DIVISI 4", "CV", "CHILDREN SHOES", "HOMYPED", 75),
+        ("4202", "DIVISI 4", "CV", "ACCESSORIES", "BALI RATIH", 50),
     ]
-    df_master = pd.DataFrame(master_rows, columns=["Kode_DEPT", "Divisi", "DP_CV", "Group", "Brand"])
+    df_master = pd.DataFrame(master_rows, columns=["Kode", "Divisi", "DP_CV", "Group", "Brand", "Space"])
 
-    dates = pd.date_range("2026-01-01", "2026-12-17", freq="D")
-    channels = ["Counter", "Bazaar", "Shop & Talk", "B2B"]
-    channel_probs = [0.68, 0.14, 0.10, 0.08]
+    dates = pd.date_range("2026-11-01", "2026-12-10", freq="D")
+    channels = ["COUNTER", "BAZAAR", "SHOP & TALK", "B2B"]
+    bazaar_locs = ["GF In front of Hyfresh", "Tenth Avenue"]
 
     records = []
     for d in dates:
         is_weekend = d.dayofweek >= 5
-        day_mult = 1.45 if is_weekend else 1.0
+        day_mult = 2.05 if is_weekend else 1.0
         for _, m in df_master.iterrows():
-            n_ch = np.random.choice([1, 2], p=[0.6, 0.4])
-            chosen_ch = np.random.choice(channels, size=n_ch, replace=False, p=channel_probs)
-            for ch in chosen_ch:
-                base_sales = np.random.uniform(3_500_000, 14_000_000) * day_mult
-                if ch != "Counter":
-                    base_sales *= 0.45
-                qty = max(1, int(base_sales / np.random.uniform(180_000, 420_000)))
-                target = base_sales * np.random.uniform(0.90, 1.10)
-                sales_ly = base_sales * np.random.uniform(0.84, 1.14)
-                trx = max(1, int(qty * np.random.uniform(0.6, 0.9)))
-                traffic = int(trx * np.random.uniform(4.5, 8.0))
+            base_ty = np.random.uniform(3_200_000, 12_500_000) * day_mult
+            # Counter (utama)
+            s_ty = base_ty * np.random.uniform(0.84, 0.92)
+            s_ly = s_ty * np.random.uniform(0.86, 1.18)
+            tgt = s_ty * np.random.uniform(0.75, 1.15)
+            qty = max(1, int(s_ty / np.random.uniform(140_000, 210_000)))
+            trx = max(1, int(qty / np.random.uniform(2.0, 2.7)))
+            trf = int(trx * np.random.uniform(1.15, 1.32))
+            records.append({
+                "date": d.strftime("%Y-%m-%d"),
+                "kode": m["Kode"],
+                "div": m["Divisi"],
+                "dpcv": m["DP_CV"],
+                "grp": m["Group"],
+                "brd": m["Brand"],
+                "space": int(m["Space"]),
+                "ch": "COUNTER",
+                "loc": "",
+                "ty": round(s_ty),
+                "ly": round(s_ly),
+                "tgt": round(tgt),
+                "qty": qty,
+                "trx": trx,
+                "trf": trf
+            })
+            # Tambahan channel lain secara acak
+            if np.random.rand() < 0.25:
+                ch2 = np.random.choice(["BAZAAR", "SHOP & TALK", "B2B"], p=[0.42, 0.35, 0.23])
+                s2_ty = base_ty * np.random.uniform(0.08, 0.22)
+                s2_ly = s2_ty * np.random.uniform(1.05, 1.65)
+                q2 = max(1, int(s2_ty / np.random.uniform(130_000, 320_000)))
+                t2 = max(1, int(q2 / np.random.uniform(0.85, 2.1)))
+                loc = np.random.choice(bazaar_locs, p=[0.72, 0.28]) if ch2 == "BAZAAR" else ""
                 records.append({
-                    "Tanggal": d,
-                    "Kode_DEPT": m["Kode_DEPT"],
-                    "Channel": ch,
-                    "Net_Sales": round(base_sales, 0),
-                    "Target": round(target, 0),
-                    "Sales_LY": round(sales_ly, 0),
-                    "Qty": qty,
-                    "TRX": trx,
-                    "Traffic": traffic,
+                    "date": d.strftime("%Y-%m-%d"),
+                    "kode": m["Kode"],
+                    "div": m["Divisi"],
+                    "dpcv": m["DP_CV"],
+                    "grp": m["Group"],
+                    "brd": m["Brand"],
+                    "space": int(m["Space"]),
+                    "ch": ch2,
+                    "loc": loc,
+                    "ty": round(s2_ty),
+                    "ly": round(s2_ly),
+                    "tgt": round(s2_ty * 0.9),
+                    "qty": q2,
+                    "trx": t2,
+                    "trf": t2
                 })
+    return records
 
-    df_sales = pd.DataFrame(records)
-    df = df_sales.merge(df_master, on="Kode_DEPT", how="left")
-    space_map = {m[0]: np.random.randint(40, 180) for m in master_rows}
-    df["Space_m2"] = df["Kode_DEPT"].map(space_map)
-    return df
-
-df_all = load_data()
-max_date = df_all["Tanggal"].max().date()
-min_date = df_all["Tanggal"].min().date()
+raw_records = load_data()
+data_json = json.dumps(raw_records)
 
 # ==========================================
-# HEADER & FILTER BERTANGGA (ATAS)
+# DASHBOARD HTML/CSS/JS FULL DARK NAVY
 # ==========================================
-st.markdown("""
-<div style="background: linear-gradient(135deg, #0F172A 0%, #1E3A8A 100%); color: white; padding: 16px 24px; border-radius: 12px; margin-bottom: 14px; display: flex; justify-content: space-between; align-items: center;">
-  <div>
-    <div style="font-size: 20px; font-weight: 800; letter-spacing: 0.3px;">RETAIL EXECUTIVE INTELLIGENCE DASHBOARD</div>
-    <div style="font-size: 12px; color: #CBD5E1;">Hierarchical Sales Performance • Divisi → DP/CV → Group → Brand • Sales Channel Detail</div>
-  </div>
-  <div style="background: rgba(255,255,255,0.12); padding: 6px 14px; border-radius: 20px; font-size: 12px; font-weight: 600;">
-    Update Terakhir: 17 Des 2026
-  </div>
-</div>
-""", unsafe_allow_html=True)
-
-# Baris Filter 1: Kalender, Periode, Tanggal
-f1, f2, f3, f4 = st.columns([1.1, 1.3, 1.6, 1.2])
-with f1:
-    cal_mode = st.selectbox("Kalender", ["Gregorian", "Fiscal"])
-with f2:
-    periode = st.selectbox("Periode", ["MTD", "YTD", "Weekly (7 Hari)", "Daily", "Rentang Kustom"])
-with f3:
-    if periode == "MTD":
-        start_d, end_d = max_date.replace(day=1), max_date
-        st.text_input("Rentang Aktif", f"{start_d.strftime('%d %b %Y')} - {end_d.strftime('%d %b %Y')}", disabled=True)
-    elif periode == "YTD":
-        start_d, end_d = min_date, max_date
-        st.text_input("Rentang Aktif", f"{start_d.strftime('%d %b %Y')} - {end_d.strftime('%d %b %Y')}", disabled=True)
-    elif periode == "Weekly (7 Hari)":
-        start_d, end_d = max_date - timedelta(days=6), max_date
-        st.text_input("Rentang Aktif", f"{start_d.strftime('%d %b %Y')} - {end_d.strftime('%d %b %Y')}", disabled=True)
-    elif periode == "Daily":
-        start_d = end_d = max_date
-        st.text_input("Rentang Aktif", f"{start_d.strftime('%d %b %Y')}", disabled=True)
-    else:
-        dr = st.date_input("Pilih Tanggal", [max_date - timedelta(days=30), max_date], min_value=min_date, max_value=max_date)
-        start_d, end_d = (dr[0], dr[1]) if len(dr) == 2 else (dr[0], dr[0])
-with f4:
-    sel_ch = st.multiselect("Sales Channel", sorted(df_all["Channel"].unique()), default=sorted(df_all["Channel"].unique()))
-
-# Filter dasar tanggal & channel
-df_base = df_all[(df_all["Tanggal"].dt.date >= start_d) & (df_all["Tanggal"].dt.date <= end_d)]
-if sel_ch:
-    df_base = df_base[df_base["Channel"].isin(sel_ch)]
-
-# Baris Filter 2: FILTER BERTANGGA (Divisi -> DP/CV -> Group -> Brand)
-c_div, c_dpcv, c_grp, c_brd = st.columns(4)
-with c_div:
-    opt_div = sorted(df_base["Divisi"].unique())
-    sel_div = st.multiselect("1. DIVISI", opt_div, placeholder="Semua Divisi")
-    df_f1 = df_base[df_base["Divisi"].isin(sel_div)] if sel_div else df_base
-with c_dpcv:
-    opt_dpcv = sorted(df_f1["DP_CV"].unique())
-    sel_dpcv = st.multiselect("2. DP / CV", opt_dpcv, placeholder="Semua DP/CV")
-    df_f2 = df_f1[df_f1["DP_CV"].isin(sel_dpcv)] if sel_dpcv else df_f1
-with c_grp:
-    opt_grp = sorted(df_f2["Group"].unique())
-    sel_grp = st.multiselect("3. GROUP", opt_grp, placeholder="Semua Group")
-    df_f3 = df_f2[df_f2["Group"].isin(sel_grp)] if sel_grp else df_f2
-with c_brd:
-    opt_brd = sorted(df_f3["Brand"].unique())
-    sel_brd = st.multiselect("4. BRAND", opt_brd, placeholder="Semua Brand")
-    df_f = df_f3[df_f3["Brand"].isin(sel_brd)] if sel_brd else df_f3
-
-if df_f.empty:
-    st.warning("Tidak ada data untuk kombinasi filter ini.")
-    st.stop()
-
-# ==========================================
-# HITUNG RINGKASAN KPI & STRUKTUR HIRARKI JSON
-# ==========================================
-def agg_metrics(d):
-    s = float(d["Net_Sales"].sum())
-    t = float(d["Target"].sum())
-    ly = float(d["Sales_LY"].sum())
-    q = int(d["Qty"].sum())
-    trx = int(d["TRX"].sum())
-    trf = int(d["Traffic"].sum())
-    # Space unik per Kode_DEPT
-    sp = float(d.groupby("Kode_DEPT")["Space_m2"].first().sum())
-    return {
-        "sales": s,
-        "target": t,
-        "ly": ly,
-        "qty": q,
-        "trx": trx,
-        "traffic": trf,
-        "space": sp,
-        "ach": (s / t * 100) if t > 0 else 0,
-        "growth": ((s - ly) / ly * 100) if ly > 0 else 0,
-        "sm2": (s / sp) if sp > 0 else 0,
-        "atv": (s / trx) if trx > 0 else 0,
-        "cr": (trx / trf * 100) if trf > 0 else 0,
-    }
-
-kpi = agg_metrics(df_f)
-
-# Bangun JSON bertingkat untuk Accordion HTML
-tree = []
-for div_name, d_div in df_f.groupby("Divisi"):
-    div_node = {"name": div_name, "level": 0, "m": agg_metrics(d_div), "children": []}
-    for dp_name, d_dp in d_div.groupby("DP_CV"):
-        dp_node = {"name": dp_name, "level": 1, "m": agg_metrics(d_dp), "children": []}
-        for grp_name, d_grp in d_dp.groupby("Group"):
-            grp_node = {"name": grp_name, "level": 2, "m": agg_metrics(d_grp), "children": []}
-            for brd_name, d_brd in d_grp.groupby("Brand"):
-                kode = d_brd["Kode_DEPT"].iloc[0]
-                grp_node["children"].append({
-                    "name": f"{brd_name} ({kode})",
-                    "level": 3,
-                    "m": agg_metrics(d_brd),
-                    "children": []
-                })
-            dp_node["children"].append(grp_node)
-        div_node["children"].append(dp_node)
-    tree.append(div_node)
-
-# Data Sales Channel
-ch_list = []
-total_sales_all = kpi["sales"] if kpi["sales"] > 0 else 1
-for ch_name, d_ch in df_f.groupby("Channel"):
-    cm = agg_metrics(d_ch)
-    cm["name"] = ch_name
-    cm["share"] = cm["sales"] / total_sales_all * 100
-    ch_list.append(cm)
-ch_list.sort(key=lambda x: x["sales"], reverse=True)
-
-payload_json = json.dumps({"kpi": kpi, "tree": tree, "channels": ch_list, "cal_mode": cal_mode, "periode": periode})
-
-# ==========================================
-# RENDER KOMPONEN HTML EKSEKUTIF (ACCORDION + DONUT)
-# ==========================================
-html_code = f"""
+html_app = f"""
 <!DOCTYPE html>
-<html>
+<html lang="id">
 <head>
 <meta charset="utf-8">
 <style>
   * {{ box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }}
-  body {{ margin: 0; padding: 0; background: transparent; color: #0F172A; }}
-  .kpi-grid {{ display: grid; grid-template-columns: repeat(5, 1fr); gap: 12px; margin-bottom: 16px; }}
-  .kpi-card {{ background: #FFFFFF; border-radius: 10px; padding: 14px 16px; box-shadow: 0 1px 4px rgba(15,23,42,0.08); border-top: 3px solid #1E3A8A; }}
-  .kpi-card.c2 {{ border-top-color: #0284C7; }}
-  .kpi-card.c3 {{ border-top-color: #16A34A; }}
-  .kpi-card.c4 {{ border-top-color: #7C3AED; }}
-  .kpi-card.c5 {{ border-top-color: #D97706; }}
-  .kpi-lbl {{ font-size: 11px; font-weight: 700; color: #64748B; text-transform: uppercase; letter-spacing: 0.4px; }}
-  .kpi-val {{ font-size: 21px; font-weight: 800; color: #0F172A; margin: 4px 0; }}
-  .kpi-sub {{ font-size: 11.5px; font-weight: 600; }}
-  .pos {{ color: #16A34A; }}
-  .neg {{ color: #DC2626; }}
-  .card {{ background: #FFFFFF; border-radius: 10px; padding: 16px; box-shadow: 0 1px 4px rgba(15,23,42,0.08); margin-bottom: 16px; }}
-  .card-header {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; }}
-  .card-title {{ font-size: 14px; font-weight: 800; color: #1E293B; }}
-  .btn-group button {{ background: #EFF6FF; color: #1E3A8A; border: 1px solid #BFDBFE; border-radius: 6px; padding: 4px 10px; font-size: 11px; font-weight: 700; cursor: pointer; margin-left: 4px; }}
-  .btn-group button:hover {{ background: #DBEAFE; }}
+  body {{
+    margin: 0; padding: 14px 18px 28px 18px;
+    background: #0B1222; color: #E2E8F0; font-size: 12.5px;
+  }}
+  /* HEADER */
+  .header {{
+    display: flex; justify-content: space-between; align-items: center;
+    padding-bottom: 14px; border-bottom: 1px solid #1E293B; margin-bottom: 14px; flex-wrap: wrap; gap: 10px;
+  }}
+  .h-title {{ font-size: 20px; font-weight: 800; color: #FFFFFF; letter-spacing: 0.2px; }}
+  .h-sub {{ font-size: 11.5px; color: #94A3B8; margin-top: 2px; }}
+  .h-actions {{ display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }}
+  .seg-tab {{ display: flex; background: #111C33; border: 1px solid #243554; border-radius: 8px; overflow: hidden; }}
+  .seg-tab button {{
+    background: transparent; border: none; color: #CBD5E1; padding: 7px 14px;
+    font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
+  .seg-tab button.active {{ background: #FFFFFF; color: #0F172A; font-weight: 700; }}
+  .btn-top {{
+    background: #142038; border: 1px solid #2B3E63; color: #E2E8F0;
+    padding: 7px 12px; border-radius: 7px; font-size: 11.5px; font-weight: 600; cursor: pointer;
+  }}
+  .btn-top:hover {{ background: #1E3256; }}
+  .btn-top.primary {{ background: #FFFFFF; color: #0F172A; border-color: #FFFFFF; font-weight: 700; }}
+
+  /* FILTER PANEL */
+  .filter-row {{
+    display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-end; margin-bottom: 10px;
+  }}
+  .fg {{ display: flex; flex-direction: column; gap: 4px; }}
+  .fg label {{ font-size: 10px; font-weight: 700; color: #94A3B8; text-transform: uppercase; letter-spacing: 0.5px; }}
+  .btn-grp {{ display: flex; background: #111C33; border: 1px solid #243554; border-radius: 7px; overflow: hidden; }}
+  .btn-grp button {{
+    background: transparent; border: none; border-right: 1px solid #1E2D4A; color: #CBD5E1;
+    padding: 7px 15px; font-size: 12px; font-weight: 600; cursor: pointer;
+  }}
+  .btn-grp button:last-child {{ border-right: none; }}
+  .btn-grp button.active {{ background: #264170; color: #FFFFFF; font-weight: 700; }}
+  select, input[type="date"] {{
+    background: #111C33; border: 1px solid #243554; color: #F1F5F9;
+    padding: 7px 10px; border-radius: 7px; font-size: 12px; outline: none; min-width: 120px;
+  }}
+  select:focus, input[type="date"]:focus {{ border-color: #60A5FA; }}
+
+  /* MULTI-SELECT CHECKBOX DROPDOWN */
+  .ms-wrap {{ position: relative; min-width: 195px; }}
+  .ms-btn {{
+    width: 100%; background: #111C33; border: 1px solid #243554; color: #F1F5F9;
+    padding: 7px 10px; border-radius: 7px; font-size: 12px; text-align: left; cursor: pointer;
+    display: flex; justify-content: space-between; align-items: center;
+  }}
+  .ms-drop {{
+    display: none; position: absolute; top: 105%; left: 0; min-width: 260px; z-index: 99;
+    background: #111C33; border: 1px solid #334B75; border-radius: 9px; padding: 10px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.6);
+  }}
+  .ms-drop.open {{ display: block; }}
+  .ms-search {{
+    width: 100%; background: #0B1222; border: 1px solid #2B3E63; color: #FFFFFF;
+    padding: 6px 8px; border-radius: 6px; font-size: 12px; margin-bottom: 8px; outline: none;
+  }}
+  .ms-actions {{ display: flex; gap: 6px; margin-bottom: 8px; }}
+  .ms-actions button {{
+    background: #1E3256; border: 1px solid #334B75; color: #E2E8F0;
+    padding: 4px 9px; border-radius: 5px; font-size: 11px; cursor: pointer;
+  }}
+  .ms-list {{ max-height: 210px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }}
+  .ms-item {{
+    display: flex; align-items: center; gap: 8px; padding: 4px 6px; border-radius: 5px;
+    cursor: pointer; font-size: 11.5px; color: #CBD5E1;
+  }}
+  .ms-item:hover {{ background: #1B2B4B; }}
+  .ms-item input {{ accent-color: #60A5FA; cursor: pointer; }}
+
+  /* BANNER INFO */
+  .sim-banner {{
+    background: #1F2418; border: 1px solid #6B5D1E; color: #FDE047;
+    padding: 8px 14px; border-radius: 8px; font-size: 11.5px; margin: 10px 0 12px 0;
+  }}
+
+  /* CARD */
+  .card {{
+    background: #111C33; border: 1px solid #213252; border-radius: 11px;
+    padding: 16px; margin-bottom: 14px;
+  }}
+  .sec-title {{
+    font-size: 14px; font-weight: 800; color: #FFFFFF; margin: 16px 0 10px 0;
+    padding-left: 10px; border-left: 3px solid #60A5FA; display: flex; align-items: center; gap: 8px;
+  }}
+  .card-title-row {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }}
+  .card-title {{ font-size: 13px; font-weight: 700; color: #93C5FD; }}
+  .legend {{ display: flex; gap: 14px; font-size: 11px; color: #CBD5E1; align-items: center; }}
+  .lg-dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; }}
+  .lg-line {{ display: inline-block; width: 14px; height: 2px; margin-right: 4px; vertical-align: middle; }}
+
+  /* KPI CARDS */
+  .kpi-grid {{ display: grid; grid-template-columns: repeat(7, 1fr); gap: 10px; margin-bottom: 10px; }}
+  .kpi-card {{
+    background: #111C33; border: 1px solid #213252; border-radius: 10px; padding: 12px 13px;
+  }}
+  .kpi-lbl {{ font-size: 10.5px; color: #94A3B8; margin-bottom: 5px; }}
+  .kpi-val {{ font-size: 17px; font-weight: 800; color: #FFFFFF; }}
+  .pos {{ color: #4ADE80 !important; }}
+  .neg {{ color: #F87171 !important; }}
+  .runrate-bar {{
+    background: #111C33; border: 1px solid #213252; border-radius: 8px;
+    padding: 9px 14px; font-size: 12px; color: #CBD5E1; display: flex; gap: 22px; flex-wrap: wrap; margin-bottom: 14px;
+  }}
+  .runrate-bar b {{ color: #FFFFFF; }}
+
+  /* TABLES */
+  .tbl-wrap {{ overflow-x: auto; border: 1px solid #213252; border-radius: 9px; background: #0E172A; }}
   table {{ width: 100%; border-collapse: collapse; font-size: 12px; }}
-  th {{ background: #F8FAFC; color: #475569; font-weight: 700; text-align: right; padding: 9px 10px; border-bottom: 2px solid #E2E8F0; white-space: nowrap; }}
+  th {{
+    background: #162440; color: #93C5FD; font-weight: 700; font-size: 10.5px;
+    text-transform: uppercase; letter-spacing: 0.4px; text-align: right;
+    padding: 9px 11px; border-bottom: 1px solid #243554; white-space: nowrap;
+  }}
   th:first-child {{ text-align: left; }}
-  td {{ padding: 8px 10px; border-bottom: 1px solid #F1F5F9; text-align: right; white-space: nowrap; }}
+  td {{
+    padding: 8px 11px; border-bottom: 1px solid #1A2945; text-align: right;
+    white-space: nowrap; color: #E2E8F0;
+  }}
   td:first-child {{ text-align: left; }}
-  tr.lvl-0 {{ background: #F8FAFC; font-weight: 800; color: #0F172A; cursor: pointer; }}
-  tr.lvl-0:hover {{ background: #EFF6FF; }}
-  tr.lvl-1 {{ background: #FFFFFF; font-weight: 700; color: #1E293B; cursor: pointer; }}
-  tr.lvl-1:hover {{ background: #F8FAFC; }}
-  tr.lvl-2 {{ background: #FFFFFF; font-weight: 600; color: #334155; cursor: pointer; }}
-  tr.lvl-2:hover {{ background: #F8FAFC; }}
-  tr.lvl-3 {{ background: #FFFFFF; font-weight: 400; color: #475569; }}
-  .toggle-btn {{ display: inline-flex; width: 18px; height: 18px; align-items: center; justify-content: center; border-radius: 4px; background: #E2E8F0; color: #1E293B; font-weight: 800; font-size: 12px; margin-right: 6px; }}
-  .lvl-0 .toggle-btn {{ background: #1E3A8A; color: #FFFFFF; }}
-  .badge {{ padding: 2px 7px; border-radius: 10px; font-size: 11px; font-weight: 700; }}
-  .b-pos {{ background: #DCFCE7; color: #166534; }}
-  .b-neg {{ background: #FEE2E2; color: #991B1B; }}
-  .bottom-grid {{ display: grid; grid-template-columns: 1fr 1.6fr; gap: 16px; }}
-  .ch-bar-bg {{ background: #E2E8F0; border-radius: 6px; height: 8px; width: 100%; overflow: hidden; margin-top: 4px; }}
-  .ch-bar-fill {{ height: 100%; border-radius: 6px; }}
-  @media (max-width: 900px) {{
-    .kpi-grid {{ grid-template-columns: repeat(2, 1fr); }}
-    .bottom-grid {{ grid-template-columns: 1fr; }}
+  tr.lvl-0 {{ background: #13203A; font-weight: 700; cursor: pointer; }}
+  tr.lvl-0:hover {{ background: #1A2C4E; }}
+  tr.lvl-1 {{ background: #101B31; font-weight: 600; cursor: pointer; }}
+  tr.lvl-1:hover {{ background: #172745; }}
+  tr.lvl-2 {{ background: #0D1628; cursor: pointer; }}
+  tr.lvl-3 {{ background: #0B1222; color: #CBD5E1; }}
+  tr.total-row {{ background: #162440; font-weight: 800; color: #FFFFFF; border-top: 1px solid #334B75; }}
+  .tg {{
+    display: inline-flex; width: 16px; height: 16px; align-items: center; justify-content: center;
+    border: 1px solid #60A5FA; border-radius: 3px; color: #93C5FD; font-size: 12px; font-weight: 800;
+    margin-right: 7px; line-height: 1;
+  }}
+  .ctrl-btns {{ display: flex; gap: 6px; margin-bottom: 6px; }}
+  .ctrl-btns button {{
+    background: #142038; border: 1px solid #2B3E63; color: #E2E8F0;
+    padding: 5px 11px; border-radius: 6px; font-size: 11px; font-weight: 600; cursor: pointer;
+  }}
+  .hint {{ font-size: 11px; color: #94A3B8; margin-bottom: 8px; }}
+
+  /* DONUT */
+  .donut-grid {{ display: grid; grid-template-columns: 260px 1fr; gap: 24px; align-items: center; }}
+  .ch-row {{
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 10px 0; border-bottom: 1px solid #1E2D4A; font-size: 12.5px;
+  }}
+  .ch-row:last-child {{ border-bottom: none; }}
+  .ch-dot {{ display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 8px; }}
+
+  /* ANALYSIS 3 COL */
+  .ana-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }}
+  .ana-box {{
+    background: #0E172A; border: 1px solid #213252; border-radius: 10px; padding: 14px 16px;
+  }}
+  .ana-box.pos-b {{ border-top: 3px solid #22C55E; }}
+  .ana-box.neg-b {{ border-top: 3px solid #EF4444; }}
+  .ana-box.act-b {{ border-top: 3px solid #3B82F6; }}
+  .ana-title {{ font-size: 13px; font-weight: 800; margin-bottom: 10px; }}
+  .ana-box ul, .ana-box ol {{ margin: 0; padding-left: 16px; color: #CBD5E1; line-height: 1.55; font-size: 11.8px; }}
+  .ana-box li {{ margin-bottom: 6px; }}
+  .ana-box b {{ color: #FFFFFF; }}
+
+  /* TOOLTIP */
+  #chart-tip {{
+    display: none; position: fixed; z-index: 200; pointer-events: none;
+    background: #0F172A; border: 1px solid #3B82F6; border-radius: 8px;
+    padding: 9px 12px; font-size: 11.5px; color: #E2E8F0; box-shadow: 0 10px 25px rgba(0,0,0,0.6);
+  }}
+  @media (max-width: 1100px) {{
+    .kpi-grid {{ grid-template-columns: repeat(3, 1fr); }}
+    .ana-grid {{ grid-template-columns: 1fr; }}
+    .donut-grid {{ grid-template-columns: 1fr; }}
   }}
 </style>
 </head>
 <body>
 
-<div class="kpi-grid" id="kpi-container"></div>
+<!-- HEADER -->
+<div class="header">
+  <div>
+    <div class="h-title">Retail Executive Intelligence Dashboard 2027</div>
+    <div class="h-sub">Data penjualan terakhir: 10 Des 2026 • 40 hari data</div>
+  </div>
+  <div class="h-actions">
+    <div class="seg-tab">
+      <button class="active">Summary</button>
+      <button onclick="document.getElementById('sec-perf').scrollIntoView({{behavior:'smooth'}})">Brand Performance</button>
+    </div>
+    <button class="btn-top" onclick="renderAll()">Refresh Data</button>
+    <button class="btn-top" onclick="window.print()">PDF A4</button>
+    <button class="btn-top" onclick="window.print()">PDF A3</button>
+    <button class="btn-top" onclick="alert('Ekspor Excel siap diintegrasikan dengan data asli Google Sheets.')">Excel</button>
+    <button class="btn-top primary" onclick="document.documentElement.requestFullscreen && document.documentElement.requestFullscreen()">Presentation</button>
+  </div>
+</div>
 
+<!-- FILTER BARIS 1 -->
+<div class="filter-row">
+  <div class="fg">
+    <label>Periode</label>
+    <div class="btn-grp" id="periode-grp">
+      <button data-p="daily">Daily</button>
+      <button data-p="weekly">Weekly</button>
+      <button data-p="mtd" class="active">MTD</button>
+      <button data-p="ytd">YTD</button>
+    </div>
+  </div>
+  <div class="fg">
+    <label>Tahun</label>
+    <select id="f-year"><option value="2026" selected>2026</option></select>
+  </div>
+  <div class="fg">
+    <label>Bulan</label>
+    <select id="f-month">
+      <option value="12" selected>Desember</option>
+      <option value="11">November</option>
+    </select>
+  </div>
+  <div class="fg">
+    <label>Minggu</label>
+    <select id="f-week">
+      <option value="50">Week-50 • 7 Des — 13 Des</option>
+      <option value="49">Week-49 • 30 Nov — 6 Des</option>
+      <option value="48">Week-48 • 23 Nov — 29 Nov</option>
+    </select>
+  </div>
+  <div class="fg">
+    <label>Dari</label>
+    <input type="date" id="f-from" value="2026-12-01">
+  </div>
+  <div class="fg">
+    <label>Sampai</label>
+    <input type="date" id="f-to" value="2026-12-10">
+  </div>
+  <div class="fg">
+    <label>Kalender</label>
+    <div class="btn-grp" id="cal-grp">
+      <button data-c="Gregorian" class="active">Gregorian</button>
+      <button data-c="Fiscal">Fiscal</button>
+    </div>
+  </div>
+</div>
+
+<!-- FILTER BARIS 2 (BERTANGGA + CEKLIS) -->
+<div class="filter-row">
+  <div class="fg">
+    <label>Divisi</label>
+    <div class="ms-wrap" id="ms-div"></div>
+  </div>
+  <div class="fg">
+    <label>DP / CV</label>
+    <select id="f-dpcv" style="min-width:140px;">
+      <option value="ALL">DP + CV</option>
+      <option value="DP">DP</option>
+      <option value="CV">CV</option>
+    </select>
+  </div>
+  <div class="fg">
+    <label>Group (Multi-Ceklis)</label>
+    <div class="ms-wrap" id="ms-grp"></div>
+  </div>
+  <div class="fg">
+    <label>Brand (Multi-Ceklis)</label>
+    <div class="ms-wrap" id="ms-brd"></div>
+  </div>
+</div>
+
+<div class="sim-banner">
+  ⚠ CONTOH TAMPILAN: Data simulasi aktif untuk prototipe (mengikuti struktur persis <b>DIVISI 1–4 → DP/CV → Group → Brand</b> &amp; 4 Sales Channel). Saat data Google Sheets dihubungkan, angka otomatis terganti data asli.
+</div>
+
+<div style="font-size:11.5px;color:#94A3B8;margin-bottom:8px;" id="period-info"></div>
+
+<!-- TREN SALES HARIAN -->
 <div class="card">
-  <div class="card-header">
-    <div class="card-title">Sales Performance Detail — Hierarki Bertingkat (DIVISI → DP/CV → Group → Brand)</div>
-    <div class="btn-group">
-      <button onclick="expandAll()">+ Expand All</button>
-      <button onclick="collapseAll()">− Collapse All</button>
+  <div class="card-title-row">
+    <div class="card-title">Tren Sales Harian</div>
+    <div class="legend">
+      <span><span class="lg-dot" style="background:#7AA2F7;"></span>Sales TY</span>
+      <span><span class="lg-line" style="background:#94A3B8;"></span>Sales LY</span>
+      <span><span class="lg-line" style="border-top:2px dashed #F59E0B;"></span>Target Harian</span>
     </div>
   </div>
-  <div style="overflow-x:auto;">
-    <table id="perf-table">
-      <thead>
-        <tr>
-          <th style="min-width:220px;">Hierarki</th>
-          <th>Net Sales</th>
-          <th>Target</th>
-          <th>Ach %</th>
-          <th>Growth vs LY</th>
-          <th>Qty</th>
-          <th>TRX</th>
-          <th>Space (m²)</th>
-          <th>Sales / m²</th>
-        </tr>
-      </thead>
-      <tbody id="perf-body"></tbody>
-    </table>
+  <svg id="trend-svg" width="100%" height="230" viewBox="0 0 1100 230" preserveAspectRatio="none"></svg>
+</div>
+
+<!-- 7 KPI CARDS -->
+<div class="kpi-grid" id="kpi-grid"></div>
+<div class="runrate-bar" id="runrate-bar"></div>
+
+<!-- BUSINESS INDICATORS -->
+<div class="sec-title">Business Indicators</div>
+<div class="tbl-wrap">
+  <table id="bi-table"></table>
+</div>
+
+<!-- SALES BY CHANNEL -->
+<div class="sec-title">Sales by Channel</div>
+<div class="card">
+  <div class="card-title-row">
+    <div class="card-title">Kontribusi Sales per Channel</div>
+    <div style="font-size:11px;color:#94A3B8;" id="ch-period-lbl"></div>
+  </div>
+  <div class="donut-grid">
+    <svg id="donut-svg" width="240" height="240" viewBox="0 0 240 240"></svg>
+    <div id="ch-legend"></div>
   </div>
 </div>
 
-<div class="bottom-grid">
-  <div class="card">
-    <div class="card-header">
-      <div class="card-title">Sales Channel Contribution</div>
-    </div>
-    <div id="channel-bars"></div>
-  </div>
-  <div class="card">
-    <div class="card-header">
-      <div class="card-title">Sales Channel Detail</div>
-    </div>
-    <div style="overflow-x:auto;">
-      <table>
-        <thead>
-          <tr>
-            <th>Channel</th>
-            <th>Net Sales</th>
-            <th>Share %</th>
-            <th>Ach %</th>
-            <th>Qty</th>
-            <th>ATV</th>
-          </tr>
-        </thead>
-        <tbody id="channel-body"></tbody>
-      </table>
-    </div>
-  </div>
+<div class="ctrl-btns">
+  <button onclick="expandAll('ch')">Buka semua</button>
+  <button onclick="collapseAll('ch')">Tutup semua</button>
 </div>
+<div class="hint">Klik tanda + pada channel untuk melihat <b>Divisi 1, 2, 3, 4</b> → DP/CV → Group → Brand.</div>
+<div class="tbl-wrap">
+  <table id="ch-tree-table"></table>
+</div>
+
+<!-- BUSINESS INDICATORS PER CHANNEL -->
+<div class="sec-title">Indikator Bisnis per Channel</div>
+<div class="tbl-wrap">
+  <table id="ch-bi-table"></table>
+</div>
+
+<!-- SALES PERFORMANCE -->
+<div class="sec-title" id="sec-perf">Sales Performance</div>
+<div class="ctrl-btns">
+  <button onclick="expandAll('perf')">Buka semua</button>
+  <button onclick="collapseAll('perf')">Tutup semua</button>
+</div>
+<div class="hint">Klik tanda + untuk membuka bertingkat: Divisi → DP/CV → Group → Brand. Dilengkapi baris <b>TOTAL DP STORE</b> dan <b>TOTAL CV STORE</b>.</div>
+<div class="tbl-wrap">
+  <table id="perf-table"></table>
+</div>
+
+<!-- BAZAAR PER LOKASI -->
+<div class="sec-title">Bazaar per Lokasi</div>
+<div class="tbl-wrap">
+  <table id="baz-table"></table>
+</div>
+
+<!-- ANALISIS DATA & ACTION PLAN -->
+<div class="sec-title">▼ Analisis Data &amp; Action Plan <span style="font-weight:400;font-size:11.5px;color:#94A3B8;">(mengikuti filter aktif)</span></div>
+<div class="ana-grid" id="ana-grid"></div>
+
+<div id="chart-tip"></div>
 
 <script>
-const data = {payload_json};
-const expanded = new Set();
+const RAW = {data_json};
+const CH_ORDER = ["COUNTER", "BAZAAR", "SHOP & TALK", "B2B"];
+const CH_COLORS = {{ "COUNTER": "#7AA2F7", "BAZAAR": "#34D399", "SHOP & TALK": "#FBBF24", "B2B": "#C084FC" }};
+const HARI = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
+const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 
-function fmtRp(n) {{
-  if (Math.abs(n) >= 1e9) return "Rp " + (n/1e9).toFixed(2) + " M";
-  if (Math.abs(n) >= 1e6) return "Rp " + (n/1e6).toFixed(1) + " Jt";
-  return "Rp " + Math.round(n).toLocaleString("id-ID");
+let state = {{
+  periode: "mtd",
+  cal: "Gregorian",
+  from: "2026-12-01",
+  to: "2026-12-10",
+  selDiv: new Set(),
+  dpcv: "ALL",
+  selGrp: new Set(),
+  selBrd: new Set(),
+  expCh: new Set(),
+  expChBi: new Set(["COUNTER"]),
+  expPerf: new Set()
+}};
+
+function fmtRpShort(n) {{
+  const s = n < 0 ? "-" : "";
+  const a = Math.abs(n);
+  if (a >= 1e9) return s + "Rp " + (a/1e9).toFixed(2).replace(".",",") + " M";
+  if (a >= 1e6) return s + "Rp " + (a/1e6).toFixed(1).replace(".",",") + " jt";
+  return s + "Rp " + Math.round(a).toLocaleString("id-ID");
 }}
-function fmtFull(n) {{ return "Rp " + Math.round(n).toLocaleString("id-ID"); }}
-function fmtNum(n) {{ return Math.round(n).toLocaleString("id-ID"); }}
-
-// 1. Render KPI
-const k = data.kpi;
-document.getElementById("kpi-container").innerHTML = `
-  <div class="kpi-card">
-    <div class="kpi-lbl">NET SALES (${{data.periode}})</div>
-    <div class="kpi-val">${{fmtRp(k.sales)}}</div>
-    <div class="kpi-sub ${{k.ach>=100?'pos':'neg'}}">Ach: ${{k.ach.toFixed(1)}}% vs Target</div>
-  </div>
-  <div class="kpi-card c2">
-    <div class="kpi-lbl">TARGET (${{data.cal_mode}})</div>
-    <div class="kpi-val">${{fmtRp(k.target)}}</div>
-    <div class="kpi-sub" style="color:#64748B;">Gap: ${{fmtRp(k.sales - k.target)}}</div>
-  </div>
-  <div class="kpi-card c3">
-    <div class="kpi-lbl">GROWTH vs LY</div>
-    <div class="kpi-val ${{k.growth>=0?'pos':'neg'}}">${{k.growth>=0?'+':''}}${{k.growth.toFixed(1)}}%</div>
-    <div class="kpi-sub" style="color:#64748B;">LY: ${{fmtRp(k.ly)}}</div>
-  </div>
-  <div class="kpi-card c4">
-    <div class="kpi-lbl">QTY / TRX / CR</div>
-    <div class="kpi-val">${{fmtNum(k.qty)}} pcs</div>
-    <div class="kpi-sub" style="color:#64748B;">TRX: ${{fmtNum(k.trx)}} | CR: ${{k.cr.toFixed(1)}}%</div>
-  </div>
-  <div class="kpi-card c5">
-    <div class="kpi-lbl">ATV / SALES m²</div>
-    <div class="kpi-val">${{fmtRp(k.atv)}}</div>
-    <div class="kpi-sub" style="color:#64748B;">${{fmtRp(k.sm2)}} / m²</div>
-  </div>
-`;
-
-// 2. Render Accordion Table
-function renderTree() {{
-  const tbody = document.getElementById("perf-body");
-  let html = "";
-
-  function walk(nodes, parentKey) {{
-    nodes.sort((a,b) => b.m.sales - a.m.sales).forEach((node, idx) => {{
-      const key = parentKey + "/" + node.name;
-      const hasChild = node.children && node.children.length > 0;
-      const isOpen = expanded.has(key);
-      const indent = node.level * 22;
-      const m = node.m;
-      const achCls = m.ach >= 100 ? "b-pos" : "b-neg";
-      const grCls = m.growth >= 0 ? "pos" : "neg";
-
-      html += `<tr class="lvl-${{node.level}}" onclick="${{hasChild ? `toggle('${{key}}')` : ''}}">
-        <td style="padding-left:${{10 + indent}}px;">
-          ${{hasChild ? `<span class="toggle-btn">${{isOpen ? '−' : '+'}}</span>` : `<span style="display:inline-block;width:24px;">•</span>`}}
-          ${{node.name}}
-        </td>
-        <td>${{fmtFull(m.sales)}}</td>
-        <td>${{fmtFull(m.target)}}</td>
-        <td><span class="badge ${{achCls}}">${{m.ach.toFixed(1)}}%</span></td>
-        <td class="${{grCls}}"><b>${{m.growth>=0?'+':''}}${{m.growth.toFixed(1)}}%</b></td>
-        <td>${{fmtNum(m.qty)}}</td>
-        <td>${{fmtNum(m.trx)}}</td>
-        <td>${{fmtNum(m.space)}}</td>
-        <td>${{fmtRp(m.sm2)}}</td>
-      </tr>`;
-
-      if (hasChild && isOpen) {{
-        walk(node.children, key);
-      }}
-    }});
-  }}
-  walk(data.tree, "root");
-  tbody.innerHTML = html;
+function fmtValShort(n) {{
+  const s = n < 0 ? "-" : "";
+  const a = Math.abs(n);
+  if (a >= 1e9) return s + (a/1e9).toFixed(2).replace(".",",") + " M";
+  if (a >= 1e6) return s + (a/1e6).toFixed(1).replace(".",",") + " jt";
+  return s + Math.round(a).toLocaleString("id-ID");
 }}
+function fmtInt(n) {{ return Math.round(n).toLocaleString("id-ID"); }}
+function fmtPct(n, plus=false) {{
+  const p = (plus && n > 0) ? "+" : "";
+  return p + n.toFixed(1).replace(".",",") + "%";
+}}
+function fmtD(iso) {{
+  const d = new Date(iso + "T00:00:00");
+  return d.getDate() + " " + BLN[d.getMonth()] + " " + d.getFullYear();
+}}
+function gCls(v) {{ return v >= 0 ? "pos" : "neg"; }}
+function aCls(v) {{ return v >= 100 ? "pos" : "neg"; }}
 
-function toggle(key) {{
-  if (expanded.has(key)) expanded.delete(key);
-  else expanded.add(key);
-  renderTree();
-}}
-function expandAll() {{
-  function mark(nodes, parentKey) {{
-    nodes.forEach(n => {{
-      const key = parentKey + "/" + n.name;
-      if (n.children && n.children.length > 0) {{
-        expanded.add(key);
-        mark(n.children, key);
-      }}
-    }});
-  }}
-  mark(data.tree, "root");
-  renderTree();
-}}
-function collapseAll() {{
-  expanded.clear();
-  renderTree();
-}}
-
-// 3. Render Sales Channel
-const colors = ["#1E3A8A", "#0284C7", "#14B8A6", "#F59E0B"];
-let chBarHtml = "";
-let chTblHtml = "";
-data.channels.forEach((c, i) => {{
-  const col = colors[i % colors.length];
-  chBarHtml += `<div style="margin-bottom:12px;">
-    <div style="display:flex;justify-content:space-between;font-size:12px;font-weight:700;">
-      <span>${{c.name}}</span>
-      <span>${{c.share.toFixed(1)}}% (${{fmtRp(c.sales)}})</span>
+// Multi-select checkbox builder
+function buildMS(id, labelAll, items, selectedSet, onChange) {{
+  const wrap = document.getElementById(id);
+  const txt = selectedSet.size === 0 ? labelAll : (selectedSet.size === 1 ? [...selectedSet][0] : selectedSet.size + " dipilih");
+  wrap.innerHTML = `
+    <button type="button" class="ms-btn"><span>${{txt}}</span><span>▾</span></button>
+    <div class="ms-drop">
+      <input type="text" class="ms-search" placeholder="Cari...">
+      <div class="ms-actions">
+        <button type="button" class="ms-all">Pilih semua</button>
+        <button type="button" class="ms-rst">Reset</button>
+      </div>
+      <div class="ms-list"></div>
     </div>
-    <div class="ch-bar-bg"><div class="ch-bar-fill" style="width:${{c.share}}%;background:${{col}};"></div></div>
-  </div>`;
+  `;
+  const btn = wrap.querySelector(".ms-btn");
+  const drop = wrap.querySelector(".ms-drop");
+  const srch = wrap.querySelector(".ms-search");
+  const list = wrap.querySelector(".ms-list");
 
-  chTblHtml += `<tr>
-    <td style="font-weight:700;">${{c.name}}</td>
-    <td>${{fmtFull(c.sales)}}</td>
-    <td><b>${{c.share.toFixed(1)}}%</b></td>
-    <td><span class="badge ${{c.ach>=100?'b-pos':'b-neg'}}">${{c.ach.toFixed(1)}}%</span></td>
-    <td>${{fmtNum(c.qty)}}</td>
-    <td>${{fmtRp(c.atv)}}</td>
-  </tr>`;
+  function drawList(q="") {{
+    const ql = q.toLowerCase();
+    list.innerHTML = items.filter(x => x.toLowerCase().includes(ql)).map(x => `
+      <label class="ms-item"><input type="checkbox" value="${{x}}" ${{selectedSet.has(x)?"checked":""}}><span>${{x}}</span></label>
+    `).join("");
+    list.querySelectorAll("input").forEach(cb => {{
+      cb.onchange = () => {{
+        if (cb.checked) selectedSet.add(cb.value);
+        else selectedSet.delete(cb.value);
+        btn.querySelector("span").textContent = selectedSet.size === 0 ? labelAll : (selectedSet.size === 1 ? [...selectedSet][0] : selectedSet.size + " dipilih");
+        onChange();
+      }};
+    }});
+  }}
+  drawList();
+  btn.onclick = (e) => {{
+    e.stopPropagation();
+    document.querySelectorAll(".ms-drop").forEach(d => {{ if (d !== drop) d.classList.remove("open"); }});
+    drop.classList.toggle("open");
+  }};
+  srch.oninput = () => drawList(srch.value);
+  drop.onclick = (e) => e.stopPropagation();
+  wrap.querySelector(".ms-all").onclick = () => {{ items.forEach(x => selectedSet.add(x)); drawList(srch.value); onChange(); }};
+  wrap.querySelector(".ms-rst").onclick = () => {{ selectedSet.clear(); drawList(srch.value); onChange(); }};
+}}
+document.addEventListener("click", () => document.querySelectorAll(".ms-drop").forEach(d => d.classList.remove("open")));
+
+function getFiltered() {{
+  return RAW.filter(r => {{
+    if (r.date < state.from || r.date > state.to) return false;
+    if (state.selDiv.size > 0 && !state.selDiv.has(r.div)) return false;
+    if (state.dpcv !== "ALL" && r.dpcv !== state.dpcv) return false;
+    if (state.selGrp.size > 0 && !state.selGrp.has(r.grp)) return false;
+    if (state.selBrd.size > 0 && !state.selBrd.has(r.brd)) return false;
+    return true;
+  }});
+}}
+
+function agg(rows) {{
+  let ty=0, ly=0, tgt=0, qty=0, trx=0, trf=0;
+  const spMap = {{}};
+  rows.forEach(r => {{
+    ty+=r.ty; ly+=r.ly; tgt+=r.tgt; qty+=r.qty; trx+=r.trx; trf+=r.trf;
+    spMap[r.kode] = r.space;
+  }});
+  const sp = Object.values(spMap).reduce((a,b)=>a+b, 0) || 1;
+  const gr = ly>0 ? (ty-ly)/ly*100 : 0;
+  const ach = tgt>0 ? ty/tgt*100 : 0;
+  const bag = trx>0 ? ty/trx : 0;
+  const upt = trx>0 ? qty/trx : 0;
+  const aur = qty>0 ? ty/qty : 0;
+  const ccr = trf>0 ? trx/trf*100 : 0;
+  const lyQty = qty * (ly>0&&ty>0 ? ly/ty : 1);
+  const lyTrx = trx * (ly>0&&ty>0 ? ly/ty*1.02 : 1);
+  const lyTrf = trf * (ly>0&&ty>0 ? ly/ty*1.06 : 1);
+  return {{ ty, ly, tgt, qty, trx, trf, sp, gr, ou:ty-ly, ach, gap:ty-tgt, prod:ty/sp, bag, upt, aur, ccr, lyQty, lyTrx, lyTrf }};
+}}
+
+function renderTrend(rows) {{
+  const byDate = {{}};
+  rows.forEach(r => {{
+    if (!byDate[r.date]) byDate[r.date] = {{ ty:0, ly:0, tgt:0 }};
+    byDate[r.date].ty += r.ty;
+    byDate[r.date].ly += r.ly;
+    byDate[r.date].tgt += r.tgt;
+  }});
+  const dates = Object.keys(byDate).sort();
+  const svg = document.getElementById("trend-svg");
+  if (!dates.length) {{ svg.innerHTML = ""; return; }}
+
+  const W=1100, H=230, padL=55, padR=20, padT=18, padB=32;
+  const maxV = Math.max(...dates.map(d => Math.max(byDate[d].ty, byDate[d].ly, byDate[d].tgt))) * 1.18 || 1;
+  const stepX = (W - padL - padR) / dates.length;
+  const bw = Math.min(48, stepX * 0.56);
+  const yOf = v => padT + (1 - v/maxV) * (H - padT - padB);
+
+  let s = "";
+  for (let i=0; i<=4; i++) {{
+    const v = maxV * i / 4;
+    const y = yOf(v);
+    s += `<line x1="${{padL}}" y1="${{y}}" x2="${{W-padR}}" y2="${{y}}" stroke="#1E2D4A" stroke-dasharray="3,4"/>`;
+    s += `<text x="${{padL-8}}" y="${{y+4}}" fill="#94A3B8" font-size="10.5" text-anchor="end">${{fmtValShort(v)}}</text>`;
+  }}
+  let lyPts = [], tgtPts = [];
+  dates.forEach((d, i) => {{
+    const cx = padL + i*stepX + stepX/2;
+    const o = byDate[d];
+    const yTy = yOf(o.ty);
+    const hTy = (H - padB) - yTy;
+    s += `<rect class="t-bar" data-d="${{d}}" x="${{cx - bw/2}}" y="${{yTy}}" width="${{bw}}" height="${{Math.max(2,hTy)}}" rx="3" fill="#7AA2F7" style="cursor:pointer"/>`;
+    lyPts.push(`${{cx}},${{yOf(o.ly)}}`);
+    tgtPts.push(`${{cx}},${{yOf(o.tgt)}}`);
+    const dt = new Date(d + "T00:00:00");
+    const lbl = i===0 ? dt.getDate()+" "+BLN[dt.getMonth()] : dt.getDate();
+    if (dates.length <= 20 || i % 2 === 0)
+      s += `<text x="${{cx}}" y="${{H-10}}" fill="#94A3B8" font-size="10.5" text-anchor="middle">${{lbl}}</text>`;
+  }});
+  s += `<polyline points="${{lyPts.join(" ")}}" fill="none" stroke="#94A3B8" stroke-width="2"/>`;
+  s += `<polyline points="${{tgtPts.join(" ")}}" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5,4"/>`;
+  dates.forEach((d,i) => {{
+    const cx = padL + i*stepX + stepX/2;
+    const o = byDate[d];
+    s += `<circle cx="${{cx}}" cy="${{yOf(o.ly)}}" r="3" fill="#94A3B8"/>`;
+    s += `<circle cx="${{cx}}" cy="${{yOf(o.tgt)}}" r="3" fill="#F59E0B"/>`;
+  }});
+  svg.innerHTML = s;
+
+  const tip = document.getElementById("chart-tip");
+  svg.querySelectorAll(".t-bar").forEach(el => {{
+    el.onmousemove = (e) => {{
+      const d = el.getAttribute("data-d");
+      const o = byDate[d];
+      const dt = new Date(d + "T00:00:00");
+      const ach = o.tgt>0 ? o.ty/o.tgt*100 : 0;
+      tip.style.display = "block";
+      tip.style.left = Math.min(window.innerWidth-210, e.clientX+14) + "px";
+      tip.style.top = (e.clientY - 20) + "px";
+      tip.innerHTML = `<div style="font-weight:800;color:#FFFFFF;margin-bottom:3px;">${{HARI[dt.getDay()]}}, ${{dt.getDate()}} ${{BLN[dt.getMonth()]}} ${{dt.getFullYear()}}</div>
+        <div>Sales TY: <b style="color:#93C5FD">${{fmtRpShort(o.ty)}}</b></div>
+        <div>Sales LY: ${{fmtRpShort(o.ly)}}</div>
+        <div>Target: ${{fmtRpShort(o.tgt)}}</div>
+        <div>Achv: <b class="${{aCls(ach)}}">${{fmtPct(ach)}}</b></div>`;
+    }};
+    el.onmouseleave = () => tip.style.display = "none";
+  }});
+}}
+
+function renderAll() {{
+  const rows = getFiltered();
+  const k = agg(rows);
+  document.getElementById("period-info").innerHTML = `Periode TY: <b>${{fmtD(state.from)}} — ${{fmtD(state.to)}}</b> • Kalender: <b>${{state.cal}}</b>`;
+  document.getElementById("ch-period-lbl").textContent = `${{fmtD(state.from)}} — ${{fmtD(state.to)}}`;
+
+  renderTrend(rows);
+
+  // Target Full bulan berjalan (simulasi 3.1x target berjalan jika MTD)
+  const tgtFull = state.periode==="mtd" ? k.tgt * 3.1 : k.tgt;
+  const sisaTgt = Math.max(0, tgtFull - k.ty);
+  const sisaHari = state.periode==="mtd" ? 21 : 1;
+
+  document.getElementById("kpi-grid").innerHTML = `
+    <div class="kpi-card"><div class="kpi-lbl">Sales TY</div><div class="kpi-val">${{fmtRpShort(k.ty)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Sales LY</div><div class="kpi-val">${{fmtRpShort(k.ly)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Growth vs LY</div><div class="kpi-val ${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Target Full</div><div class="kpi-val">${{fmtRpShort(tgtFull)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Target Berjalan</div><div class="kpi-val">${{fmtRpShort(k.tgt)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Achievement</div><div class="kpi-val ${{aCls(k.ach)}}">${{fmtPct(k.ach)}}</div></div>
+    <div class="kpi-card"><div class="kpi-lbl">Gap to Target</div><div class="kpi-val ${{gCls(k.gap)}}">${{fmtRpShort(k.gap)}}</div></div>
+  `;
+  document.getElementById("runrate-bar").innerHTML = `
+    <span>Sisa target bulan ini <b>${{fmtRpShort(sisaTgt)}}</b></span>
+    <span>Sisa hari <b>${{sisaHari}}</b></span>
+    <span>Butuh Sales/Hari <b>${{fmtRpShort(sisaTgt/sisaHari)}}</b></span>
+  `;
+
+  // Business Indicators
+  const lyBag = k.lyTrx>0 ? k.ly/k.lyTrx : 0;
+  const lyUpt = k.lyTrx>0 ? k.lyQty/k.lyTrx : 0;
+  const lyAur = k.lyQty>0 ? k.ly/k.lyQty : 0;
+  const lyCcr = k.lyTrf>0 ? k.lyTrx/k.lyTrf*100 : 0;
+  document.getElementById("bi-table").innerHTML = `
+    <thead><tr><th>KPI</th><th>SALES</th><th>TRAFFIC</th><th>TRX</th><th>QTY</th><th>BAGSIZE</th><th>UPT</th><th>AUR</th><th>CCR</th></tr></thead>
+    <tbody>
+      <tr><td>LY</td><td>${{fmtValShort(k.ly)}}</td><td>${{fmtInt(k.lyTrf)}}</td><td>${{fmtInt(k.lyTrx)}}</td><td>${{fmtInt(k.lyQty)}}</td><td>${{fmtInt(lyBag)}}</td><td>${{lyUpt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(lyAur)}}</td><td>${{fmtPct(lyCcr)}}</td></tr>
+      <tr style="font-weight:800;color:#FFFFFF;"><td>TY</td><td>${{fmtValShort(k.ty)}}</td><td>${{fmtInt(k.trf)}}</td><td>${{fmtInt(k.trx)}}</td><td>${{fmtInt(k.qty)}}</td><td>${{fmtInt(k.bag)}}</td><td>${{k.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(k.aur)}}</td><td>${{fmtPct(k.ccr)}}</td></tr>
+      <tr><td>GROWTH</td>
+        <td class="${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</td>
+        <td class="${{gCls((k.trf-k.lyTrf)/k.lyTrf*100)}}">${{fmtPct((k.trf-k.lyTrf)/k.lyTrf*100,true)}}</td>
+        <td class="${{gCls((k.trx-k.lyTrx)/k.lyTrx*100)}}">${{fmtPct((k.trx-k.lyTrx)/k.lyTrx*100,true)}}</td>
+        <td class="${{gCls((k.qty-k.lyQty)/k.lyQty*100)}}">${{fmtPct((k.qty-k.lyQty)/k.lyQty*100,true)}}</td>
+        <td class="${{gCls((k.bag-lyBag)/lyBag*100)}}">${{fmtPct((k.bag-lyBag)/lyBag*100,true)}}</td>
+        <td class="${{gCls((k.upt-lyUpt)/lyUpt*100)}}">${{fmtPct((k.upt-lyUpt)/lyUpt*100,true)}}</td>
+        <td class="${{gCls((k.aur-lyAur)/lyAur*100)}}">${{fmtPct((k.aur-lyAur)/lyAur*100,true)}}</td>
+        <td class="${{gCls(k.ccr-lyCcr)}}">${{(k.ccr-lyCcr>=0?"+":"")+(k.ccr-lyCcr).toFixed(1).replace(".",",")}} pp</td>
+      </tr>
+    </tbody>
+  `;
+
+  // Donut Chart
+  const R=86, C=2*Math.PI*R;
+  let offset=0, dSvg="", chLeg="";
+  CH_ORDER.forEach(ch => {{
+    const cr = rows.filter(r => r.ch === ch);
+    const cm = agg(cr);
+    const pct = k.ty>0 ? cm.ty/k.ty*100 : 0;
+    const dash = (pct/100)*C;
+    dSvg += `<circle cx="120" cy="120" r="${{R}}" fill="none" stroke="${{CH_COLORS[ch]}}" stroke-width="26" stroke-dasharray="${{dash}} ${{C-dash}}" stroke-dashoffset="${{-offset}}" transform="rotate(-90 120 120)"/>`;
+    offset += dash;
+    chLeg += `<div class="ch-row"><div><span class="ch-dot" style="background:${{CH_COLORS[ch]}}"></span><b>${{ch}}</b></div><div><span style="color:#94A3B8;margin-right:18px;">${{fmtRpShort(cm.ty)}}</span><b>${{fmtPct(pct)}}</b></div></div>`;
+  }});
+  dSvg += `<text x="120" y="112" text-anchor="middle" fill="#94A3B8" font-size="11">Total Sales</text>`;
+  dSvg += `<text x="120" y="135" text-anchor="middle" fill="#FFFFFF" font-size="18" font-weight="800">${{fmtValShort(k.ty)}}</text>`;
+  document.getElementById("donut-svg").innerHTML = dSvg;
+  document.getElementById("ch-legend").innerHTML = chLeg;
+
+  // Accordion Channel -> Divisi -> DP/CV -> Group -> Brand
+  let chTreeHtml = `<thead><tr><th>CHANNEL / DIVISI</th><th>SALES LY</th><th>SALES TY</th><th>GROWTH %</th><th>O/U</th></tr></thead><tbody>`;
+  CH_ORDER.forEach(ch => {{
+    const cRows = rows.filter(r => r.ch === ch);
+    if (!cRows.length) return;
+    const cm = agg(cRows);
+    const open = state.expCh.has(ch);
+    chTreeHtml += `<tr class="lvl-0" onclick="toggleSet('ch','${{ch}}')"><td><span class="tg">${{open?"−":"+"}}</span>${{ch}}</td><td>${{fmtValShort(cm.ly)}}</td><td>${{fmtValShort(cm.ty)}}</td><td class="${{gCls(cm.gr)}}">${{fmtPct(cm.gr,true)}}</td><td class="${{gCls(cm.ou)}}">${{fmtValShort(cm.ou)}}</td></tr>`;
+    if (open) {{
+      ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(dv => {{
+        const dRows = cRows.filter(r => r.div === dv);
+        if (!dRows.length) return;
+        const dm = agg(dRows);
+        const dk = ch+"|"+dv;
+        const dOpen = state.expCh.has(dk);
+        chTreeHtml += `<tr class="lvl-1" onclick="toggleSet('ch','${{dk}}')"><td style="padding-left:28px;"><span class="tg">${{dOpen?"−":"+"}}</span>${{dv}}</td><td>${{fmtValShort(dm.ly)}}</td><td>${{fmtValShort(dm.ty)}}</td><td class="${{gCls(dm.gr)}}">${{fmtPct(dm.gr,true)}}</td><td class="${{gCls(dm.ou)}}">${{fmtValShort(dm.ou)}}</td></tr>`;
+        if (dOpen) {{
+          [...new Set(dRows.map(r=>r.brd))].forEach(b => {{
+            const bm = agg(dRows.filter(r=>r.brd===b));
+            chTreeHtml += `<tr class="lvl-3"><td style="padding-left:52px;">• ${{b}}</td><td>${{fmtValShort(bm.ly)}}</td><td>${{fmtValShort(bm.ty)}}</td><td class="${{gCls(bm.gr)}}">${{fmtPct(bm.gr,true)}}</td><td class="${{gCls(bm.ou)}}">${{fmtValShort(bm.ou)}}</td></tr>`;
+          }});
+        }}
+      }});
+    }}
+  }});
+  chTreeHtml += `<tr class="total-row"><td>TOTAL CHANNEL</td><td>${{fmtValShort(k.ly)}}</td><td>${{fmtValShort(k.ty)}}</td><td class="${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</td><td class="${{gCls(k.ou)}}">${{fmtValShort(k.ou)}}</td></tr></tbody>`;
+  document.getElementById("ch-tree-table").innerHTML = chTreeHtml;
+
+  // Indikator Bisnis per Channel
+  let cbiHtml = `<thead><tr><th>CHANNEL</th><th>PERIODE</th><th>SALES</th><th>TRX</th><th>QTY</th><th>BAGSIZE</th><th>UPT</th><th>AUR</th></tr></thead><tbody>`;
+  CH_ORDER.forEach(ch => {{
+    const cRows = rows.filter(r => r.ch === ch);
+    if (!cRows.length) return;
+    const cm = agg(cRows);
+    const open = state.expChBi.has(ch);
+    const lyB = cm.lyTrx>0 ? cm.ly/cm.lyTrx : 0;
+    const lyU = cm.lyTrx>0 ? cm.lyQty/cm.lyTrx : 0;
+    const lyA = cm.lyQty>0 ? cm.ly/cm.lyQty : 0;
+    cbiHtml += `<tr class="lvl-0" onclick="toggleSet('chbi','${{ch}}')"><td><span class="tg">${{open?"−":"+"}}</span>${{ch}}</td><td style="color:#94A3B8">TY</td><td>${{fmtValShort(cm.ty)}}</td><td>${{fmtInt(cm.trx)}}</td><td>${{fmtInt(cm.qty)}}</td><td>${{fmtInt(cm.bag)}}</td><td>${{cm.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(cm.aur)}}</td></tr>`;
+    if (open) {{
+      cbiHtml += `<tr class="lvl-2"><td></td><td style="color:#94A3B8">LY</td><td>${{fmtValShort(cm.ly)}}</td><td>${{fmtInt(cm.lyTrx)}}</td><td>${{fmtInt(cm.lyQty)}}</td><td>${{fmtInt(lyB)}}</td><td>${{lyU.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(lyA)}}</td></tr>`;
+      cbiHtml += `<tr class="lvl-3"><td></td><td style="color:#94A3B8">GROWTH</td><td class="${{gCls(cm.gr)}}">${{fmtPct(cm.gr,true)}}</td><td class="${{gCls((cm.trx-cm.lyTrx)/cm.lyTrx*100)}}">${{fmtPct((cm.trx-cm.lyTrx)/cm.lyTrx*100,true)}}</td><td class="${{gCls((cm.qty-cm.lyQty)/cm.lyQty*100)}}">${{fmtPct((cm.qty-cm.lyQty)/cm.lyQty*100,true)}}</td><td class="${{gCls((cm.bag-lyB)/lyB*100)}}">${{fmtPct((cm.bag-lyB)/lyB*100,true)}}</td><td class="${{gCls((cm.upt-lyU)/lyU*100)}}">${{fmtPct((cm.upt-lyU)/lyU*100,true)}}</td><td class="${{gCls((cm.aur-lyA)/lyA*100)}}">${{fmtPct((cm.aur-lyA)/lyA*100,true)}}</td></tr>`;
+    }}
+  }});
+  cbiHtml += `<tr class="total-row"><td>TOTAL CHANNEL</td><td>TY</td><td>${{fmtValShort(k.ty)}}</td><td>${{fmtInt(k.trx)}}</td><td>${{fmtInt(k.qty)}}</td><td>${{fmtInt(k.bag)}}</td><td>${{k.upt.toFixed(2).replace(".",",")}}</td><td>${{fmtInt(k.aur)}}</td></tr></tbody>`;
+  document.getElementById("ch-bi-table").innerHTML = cbiHtml;
+
+  // Sales Performance (Divisi -> DP/CV -> Group -> Brand + Total DP / CV Store)
+  let pHtml = `<thead><tr><th>DIVISI / TYPE</th><th>SALES LY</th><th>SALES TY</th><th>GROWTH %</th><th>O/U</th><th>TARGET FULL</th><th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th><th>KONTRI %</th><th>PRODUCTIVITY</th></tr></thead><tbody>`;
+  ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(dv => {{
+    const dRows = rows.filter(r => r.div === dv);
+    if (!dRows.length) return;
+    const dm = agg(dRows);
+    const open = state.expPerf.has(dv);
+    pHtml += `<tr class="lvl-0" onclick="toggleSet('perf','${{dv}}')"><td><span class="tg">${{open?"−":"+"}}</span>${{dv}}</td><td>${{fmtValShort(dm.ly)}}</td><td>${{fmtValShort(dm.ty)}}</td><td class="${{gCls(dm.gr)}}">${{fmtPct(dm.gr,true)}}</td><td class="${{gCls(dm.ou)}}">${{fmtValShort(dm.ou)}}</td><td>${{fmtValShort(dm.tgt*3.1)}}</td><td>${{fmtValShort(dm.tgt)}}</td><td class="${{aCls(dm.ach)}}">${{fmtPct(dm.ach)}}</td><td class="${{gCls(dm.gap)}}">${{fmtValShort(dm.gap)}}</td><td>${{fmtPct(k.ty>0?dm.ty/k.ty*100:0)}}</td><td>${{fmtInt(dm.prod)}}</td></tr>`;
+    if (open) {{
+      ["DP","CV"].forEach(dp => {{
+        const dpRows = dRows.filter(r => r.dpcv === dp);
+        if (!dpRows.length) return;
+        const dpm = agg(dpRows);
+        const k1 = dv+"|"+dp;
+        const o1 = state.expPerf.has(k1);
+        pHtml += `<tr class="lvl-1" onclick="toggleSet('perf','${{k1}}')"><td style="padding-left:26px;"><span class="tg">${{o1?"−":"+"}}</span>${{dp}}</td><td>${{fmtValShort(dpm.ly)}}</td><td>${{fmtValShort(dpm.ty)}}</td><td class="${{gCls(dpm.gr)}}">${{fmtPct(dpm.gr,true)}}</td><td class="${{gCls(dpm.ou)}}">${{fmtValShort(dpm.ou)}}</td><td>${{fmtValShort(dpm.tgt*3.1)}}</td><td>${{fmtValShort(dpm.tgt)}}</td><td class="${{aCls(dpm.ach)}}">${{fmtPct(dpm.ach)}}</td><td class="${{gCls(dpm.gap)}}">${{fmtValShort(dpm.gap)}}</td><td>${{fmtPct(k.ty>0?dpm.ty/k.ty*100:0)}}</td><td>${{fmtInt(dpm.prod)}}</td></tr>`;
+        if (o1) {{
+          [...new Set(dpRows.map(r=>r.grp))].forEach(g => {{
+            const gRows = dpRows.filter(r=>r.grp===g);
+            const gm = agg(gRows);
+            const k2 = k1+"|"+g;
+            const o2 = state.expPerf.has(k2);
+            pHtml += `<tr class="lvl-2" onclick="toggleSet('perf','${{k2}}')"><td style="padding-left:46px;"><span class="tg">${{o2?"−":"+"}}</span>${{g}}</td><td>${{fmtValShort(gm.ly)}}</td><td>${{fmtValShort(gm.ty)}}</td><td class="${{gCls(gm.gr)}}">${{fmtPct(gm.gr,true)}}</td><td class="${{gCls(gm.ou)}}">${{fmtValShort(gm.ou)}}</td><td>${{fmtValShort(gm.tgt*3.1)}}</td><td>${{fmtValShort(gm.tgt)}}</td><td class="${{aCls(gm.ach)}}">${{fmtPct(gm.ach)}}</td><td class="${{gCls(gm.gap)}}">${{fmtValShort(gm.gap)}}</td><td>${{fmtPct(k.ty>0?gm.ty/k.ty*100:0)}}</td><td>${{fmtInt(gm.prod)}}</td></tr>`;
+            if (o2) {{
+              [...new Set(gRows.map(r=>r.brd))].forEach(b => {{
+                const bm = agg(gRows.filter(r=>r.brd===b));
+                pHtml += `<tr class="lvl-3"><td style="padding-left:68px;">• ${{b}}</td><td>${{fmtValShort(bm.ly)}}</td><td>${{fmtValShort(bm.ty)}}</td><td class="${{gCls(bm.gr)}}">${{fmtPct(bm.gr,true)}}</td><td class="${{gCls(bm.ou)}}">${{fmtValShort(bm.ou)}}</td><td>${{fmtValShort(bm.tgt*3.1)}}</td><td>${{fmtValShort(bm.tgt)}}</td><td class="${{aCls(bm.ach)}}">${{fmtPct(bm.ach)}}</td><td class="${{gCls(bm.gap)}}">${{fmtValShort(bm.gap)}}</td><td>${{fmtPct(k.ty>0?bm.ty/k.ty*100:0)}}</td><td>${{fmtInt(bm.prod)}}</td></tr>`;
+              }});
+            }}
+          }});
+        }}
+      }});
+    }}
+  }});
+  const mDP = agg(rows.filter(r=>r.dpcv==="DP"));
+  const mCV = agg(rows.filter(r=>r.dpcv==="CV"));
+  pHtml += `<tr class="total-row"><td>TOTAL DP STORE</td><td>${{fmtValShort(mDP.ly)}}</td><td>${{fmtValShort(mDP.ty)}}</td><td class="${{gCls(mDP.gr)}}">${{fmtPct(mDP.gr,true)}}</td><td class="${{gCls(mDP.ou)}}">${{fmtValShort(mDP.ou)}}</td><td>${{fmtValShort(mDP.tgt*3.1)}}</td><td>${{fmtValShort(mDP.tgt)}}</td><td class="${{aCls(mDP.ach)}}">${{fmtPct(mDP.ach)}}</td><td class="${{gCls(mDP.gap)}}">${{fmtValShort(mDP.gap)}}</td><td>${{fmtPct(k.ty>0?mDP.ty/k.ty*100:0)}}</td><td>${{fmtInt(mDP.prod)}}</td></tr>`;
+  pHtml += `<tr class="total-row"><td>TOTAL CV STORE</td><td>${{fmtValShort(mCV.ly)}}</td><td>${{fmtValShort(mCV.ty)}}</td><td class="${{gCls(mCV.gr)}}">${{fmtPct(mCV.gr,true)}}</td><td class="${{gCls(mCV.ou)}}">${{fmtValShort(mCV.ou)}}</td><td>${{fmtValShort(mCV.tgt*3.1)}}</td><td>${{fmtValShort(mCV.tgt)}}</td><td class="${{aCls(mCV.ach)}}">${{fmtPct(mCV.ach)}}</td><td class="${{gCls(mCV.gap)}}">${{fmtValShort(mCV.gap)}}</td><td>${{fmtPct(k.ty>0?mCV.ty/k.ty*100:0)}}</td><td>${{fmtInt(mCV.prod)}}</td></tr></tbody>`;
+  document.getElementById("perf-table").innerHTML = pHtml;
+
+  // Bazaar per Lokasi
+  const bRows = rows.filter(r=>r.ch==="BAZAAR");
+  const bmTot = agg(bRows);
+  let bazHtml = `<thead><tr><th>LOKASI BAZAAR</th><th>SALES LY</th><th>SALES TY</th><th>GROWTH %</th><th>O/U</th><th>KONTRI thd BAZAAR</th></tr></thead><tbody>`;
+  ["GF In front of Hyfresh", "Tenth Avenue"].forEach(loc => {{
+    const lr = bRows.filter(r=>r.loc===loc);
+    const lm = agg(lr);
+    bazHtml += `<tr><td>${{loc}}</td><td>${{fmtValShort(lm.ly)}}</td><td>${{fmtValShort(lm.ty)}}</td><td class="${{gCls(lm.gr)}}">${{fmtPct(lm.gr,true)}}</td><td class="${{gCls(lm.ou)}}">${{fmtValShort(lm.ou)}}</td><td>${{fmtPct(bmTot.ty>0?lm.ty/bmTot.ty*100:0)}}</td></tr>`;
+  }});
+  bazHtml += `<tr class="total-row"><td>TOTAL BAZAAR</td><td>${{fmtValShort(bmTot.ly)}}</td><td>${{fmtValShort(bmTot.ty)}}</td><td class="${{gCls(bmTot.gr)}}">${{fmtPct(bmTot.gr,true)}}</td><td class="${{gCls(bmTot.ou)}}">${{fmtValShort(bmTot.ou)}}</td><td>100,0%</td></tr></tbody>`;
+  document.getElementById("baz-table").innerHTML = bazHtml;
+
+  // Analisis Data Otomatis (+ Positif, - Negatif, Action Plan)
+  const brdStats = [...new Set(rows.map(r=>r.brd))].map(b => {{
+    const m = agg(rows.filter(r=>r.brd===b));
+    return {{ b, ...m }};
+  }});
+  const topUp = [...brdStats].sort((a,b)=>b.ou-a.ou).slice(0,3);
+  const topDown = [...brdStats].sort((a,b)=>a.ou-b.ou).slice(0,3);
+  const achOk = brdStats.filter(x=>x.ach>=100).length;
+  const achLow = brdStats.filter(x=>x.ach<85).map(x=>`<b>${{x.b}}</b> (${{fmtPct(x.ach)}})`);
+
+  document.getElementById("ana-grid").innerHTML = `
+    <div class="ana-box pos-b">
+      <div class="ana-title pos">+ Positif</div>
+      <ul>
+        <li>Achievement <b>${{fmtPct(k.ach)}}</b>: ${{k.gap>=0?"Sales melampaui":"Selisih terhadap"}} Target Berjalan sebesar <b>${{fmtRpShort(Math.abs(k.gap))}}</b>.</li>
+        <li>Kontributor kenaikan terbesar: ${{topUp.map(x=>`<b>${{x.b}}</b> ${{fmtRpShort(x.ou)}}`).join("; ")}}.</li>
+        <li><b>${{achOk}}</b> dari ${{brdStats.length}} brand sudah mencapai Target Berjalan (&ge;100%).</li>
+        <li>Conversion Rate (CCR) berada di level <b>${{fmtPct(k.ccr)}}</b> dengan UPT <b>${{k.upt.toFixed(2).replace(".",",")}}</b>.</li>
+      </ul>
+    </div>
+    <div class="ana-box neg-b">
+      <div class="ana-title neg">− Negatif</div>
+      <ul>
+        <li>Sales ${{k.gr<0?"turun":"tumbuh"}} <b>${{fmtPct(Math.abs(k.gr))}}</b> (${{fmtRpShort(k.ou)}}) dibanding LY.</li>
+        <li>Kontributor penurunan terbesar: ${{topDown.map(x=>`<b>${{x.b}}</b> ${{fmtRpShort(x.ou)}}`).join("; ")}}.</li>
+        <li>Brand dengan achievement di bawah 85%: ${{achLow.length ? achLow.slice(0,4).join(", ") : "Tidak ada"}}.</li>
+        <li>Performa <b>Bazaar</b> mencatat selisih <b>${{fmtRpShort(bmTot.ou)}}</b> dibanding LY.</li>
+      </ul>
+    </div>
+    <div class="ana-box act-b">
+      <div class="ana-title" style="color:#60A5FA;">Action Plan</div>
+      <ol>
+        <li>Telusuri penyebab penurunan ${{topDown.slice(0,2).map(x=>`<b>${{x.b}}</b>`).join(" & ")}}: cek ketersediaan stok, size, display, serta promo aktif.</li>
+        <li>Dorong <b>Traffic &amp; Bazaar</b>: aktivasi event di area high-traffic dan komunikasi promo ke member.</li>
+        <li>Review mingguan untuk brand di bawah 85% target dan tetapkan rencana pemulihan 2 minggu bersama pemasok.</li>
+        <li>Pertahankan momentum brand pemenang (${{topUp.slice(0,2).map(x=>`<b>${{x.b}}</b>`).join(", ")}}) dengan mengamankan stok &amp; memperluas display.</li>
+      </ol>
+    </div>
+  `;
+}}
+
+function toggleSet(kind, key) {{
+  const s = kind==='ch' ? state.expCh : (kind==='chbi' ? state.expChBi : state.expPerf);
+  if (s.has(key)) s.delete(key); else s.add(key);
+  renderAll();
+}}
+function expandAll(kind) {{
+  if (kind==='ch') CH_ORDER.forEach(ch => {{ state.expCh.add(ch); ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(d => state.expCh.add(ch+"|"+d)); }});
+  if (kind==='perf') ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"].forEach(d => {{ state.expPerf.add(d); state.expPerf.add(d+"|DP"); state.expPerf.add(d+"|CV"); }});
+  renderAll();
+}}
+function collapseAll(kind) {{
+  if (kind==='ch') state.expCh.clear();
+  if (kind==='perf') state.expPerf.clear();
+  renderAll();
+}}
+
+// Bind controls
+document.querySelectorAll("#periode-grp button").forEach(b => {{
+  b.onclick = () => {{
+    document.querySelectorAll("#periode-grp button").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+    state.periode = b.dataset.p;
+    if (state.periode==="daily") {{ state.from="2026-12-10"; state.to="2026-12-10"; }}
+    else if (state.periode==="weekly") {{ state.from="2026-12-04"; state.to="2026-12-10"; }}
+    else if (state.periode==="mtd") {{ state.from="2026-12-01"; state.to="2026-12-10"; }}
+    else {{ state.from="2026-11-01"; state.to="2026-12-10"; }}
+    document.getElementById("f-from").value = state.from;
+    document.getElementById("f-to").value = state.to;
+    renderAll();
+  }};
 }});
-document.getElementById("channel-bars").innerHTML = chBarHtml;
-document.getElementById("channel-body").innerHTML = chTblHtml;
+document.querySelectorAll("#cal-grp button").forEach(b => {{
+  b.onclick = () => {{
+    document.querySelectorAll("#cal-grp button").forEach(x=>x.classList.remove("active"));
+    b.classList.add("active");
+    state.cal = b.dataset.c;
+    renderAll();
+  }};
+}});
+document.getElementById("f-from").onchange = e => {{ state.from = e.target.value; renderAll(); }};
+document.getElementById("f-to").onchange = e => {{ state.to = e.target.value; renderAll(); }};
+document.getElementById("f-dpcv").onchange = e => {{ state.dpcv = e.target.value; renderAll(); }};
 
-renderTree();
+buildMS("ms-div", "Semua Divisi", ["DIVISI 1","DIVISI 2","DIVISI 3","DIVISI 4"], state.selDiv, renderAll);
+buildMS("ms-grp", "Semua Group", [...new Set(RAW.map(r=>r.grp))].sort(), state.selGrp, renderAll);
+buildMS("ms-brd", "Semua Brand", [...new Set(RAW.map(r=>r.brd))].sort(), state.selBrd, renderAll);
+
+renderAll();
 </script>
 </body>
 </html>
 """
 
-components.html(html_code, height=760, scrolling=True)
+components.html(html_app, height=2350, scrolling=False)
