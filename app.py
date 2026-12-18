@@ -23,6 +23,8 @@ CARA PINDAH KE DATA ASLI (Google Sheets)
 import hashlib
 import io
 import json
+import os
+import pickle
 import re
 import time
 from datetime import date, datetime, timedelta
@@ -41,7 +43,7 @@ except Exception:                      # tetap jalan tanpa duckdb (lebih lambat)
 # =====================================================================================================
 #  >>> SUMBER DATA  -  GANTI DI SINI SAAT SUDAH SIAP MEMAKAI GOOGLE SHEETS ANDA <<<
 # =====================================================================================================
-GSHEET_URL = ""            # contoh: "https://docs.google.com/spreadsheets/d/1AbC.../edit"
+GSHEET_URL = "https://docs.google.com/spreadsheets/d/1eO9GNMHxHWF9vzyo_OOouoKoaQk8i_T1OdEdoO6LSAo/edit"
 GSHEET_MODE = "csv"        # "csv" = per sheet (ringan, disarankan) | "xlsx" = unduh seluruh workbook
 TAHUN_DIMUAT = 2           # tahun yang dimuat ke dashboard: tahun berjalan + tahun lalu (0 = semua tahun)
 CACHE_TTL_DETIK = 1800     # data disimpan di cache selama ini; tombol "Muat ulang data" mengabaikannya
@@ -49,6 +51,12 @@ CACHE_TTL_DETIK = 1800     # data disimpan di cache selama ini; tombol "Muat ula
 
 SHEETS = ['SALES_STORE', 'MASTER_DEPT', 'MASTER_SPACE', 'TARGET_MONTHLY',
           'TARGET_DAILY_PERCENT', 'DAILY_BUSINESS', 'SALES_CHANNEL']
+# kolom yang benar-benar dipakai dashboard (sisanya tidak dibaca dari Google Sheets)
+KOLOM_DIPAKAI = {'TANGGAL', 'DEPT', 'NET_SALES', 'QTY', 'TRAFFIC_STORE', 'TRX_STORE', 'TRX_COUNTER',
+                 'TRX_BAZAAR', 'TRX_SHOP_TALK', 'TRX_B2B', 'CHANNEL', 'LOKASI', 'TAHUN', 'BULAN',
+                 'BULAN_ANGKA', 'TARGET_BULANAN', 'PERSEN_TARGET', 'SPACE_M2', 'DIVISI',
+                 'PURCHASE_TYPE', 'GROUP_NAME', 'DEPT_NAME'}
+CACHE_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), '.cache')
 BULAN3 = ['JAN', 'FEB', 'MAR', 'APR', 'MEI', 'JUN', 'JUL', 'AGU', 'SEP', 'OKT', 'NOV', 'DES']
 BULAN3_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC']
 
@@ -77,8 +85,11 @@ def to_date(s):
             out.loc[st_.index[iso]] = pd.to_datetime(st_[iso].str.slice(0, 10), format='%Y-%m-%d', errors='coerce')
         oth = ~iso
         if oth.any():
-            out.loc[st_.index[oth]] = pd.to_datetime(st_[oth], format='%d/%m/%Y', errors='coerce').fillna(
-                pd.to_datetime(st_[oth], format='%d-%m-%Y', errors='coerce'))
+            v = st_[oth]
+            r = pd.to_datetime(v, format='%d/%m/%Y', errors='coerce')
+            for f in ('%d-%m-%Y', '%d-%b-%y', '%d-%b-%Y', '%d %b %Y', '%d %b %y'):   # 1-Oct-26, 01 Okt 2026 dsb.
+                r = r.fillna(pd.to_datetime(v, format=f, errors='coerce'))
+            out.loc[v.index] = r
     return out.dt.normalize()
 
 
@@ -194,6 +205,8 @@ def build_payload(fr, tahun_dimuat=0):
     p = fr['TARGET_DAILY_PERCENT'].copy()
     need(p, 'TARGET_DAILY_PERCENT', ['TANGGAL', 'PERSEN_TARGET'])
     p['TGL'] = to_date(p['TANGGAL'])
+    stt['badP'] = int(p['TGL'].isna().sum())
+    stt['exP'] = p.loc[p['TGL'].isna(), 'TANGGAL'].astype(str).head(3).tolist()
     p = p[p['TGL'].notna()].drop_duplicates('TGL', keep='last')
     for d, v in zip(p['TGL'].dt.strftime('%Y-%m-%d'), to_num(p['PERSEN_TARGET']).fillna(0)):
         PC[d] = round(float(v), 8)
@@ -267,7 +280,7 @@ def checks(info, S, T, PC, B, C, st_):
     ps = {}
     for d, v in PC.items():
         ps[d[:7]] = ps.get(d[:7], 0) + v
-    bad = sorted(mm for mm in ps if abs(ps[mm] - 1) > 1e-4)
+    bad = sorted(mm for mm in ps if abs(ps[mm] - 1) > 0.005)   # toleransi 0,5% (pembulatan)
     V.append(['warn' if bad else 'ok', ('Bobot target harian tidak 100%% pada: %s' % ', '.join(bad)) if bad else 'Bobot target harian = 100% di semua bulan'])
     cs = {}
     for r in C:
@@ -296,6 +309,8 @@ def checks(info, S, T, PC, B, C, st_):
                 tb += 1
     V.append(['warn' if (not ta or tb) else 'ok', ('TRX per channel tidak sama dengan TRX Store pada %d hari' % tb) if ta else
               'TRX per channel (Counter, Bazaar, Shop & Talk, B2B) belum diisi: TRX, Bagsize, dan UPT per channel tidak ditampilkan.'])
+    bp = st_.get('badP', 0)
+    V.append(['warn' if bp else 'ok', ('Tanggal TARGET_DAILY_PERCENT tidak terbaca: %d baris (contoh: %s). Bulan terkait tampil N/A. Ubah kolom TANGGAL ke format tanggal (dd/mm/yyyy).' % (bp, ', '.join(st_.get('exP', [])))) if bp else 'Semua tanggal TARGET_DAILY_PERCENT terbaca'])
     V.append(['warn', 'Counter dihitung = Sales Store - Bazaar - Shop & Talk - B2B (Sales Store sudah termasuk semua channel).'])
     return V
 
@@ -447,7 +462,9 @@ def load_gsheet(url, mode='csv'):
     for n in SHEETS:
         u = 'https://docs.google.com/spreadsheets/d/%s/gviz/tq?tqx=out:csv&sheet=%s' % (sid, quote(n))
         try:
-            fr[n] = _norm(pd.read_csv(u, dtype=object, low_memory=False))
+            keep = KOLOM_DIPAKAI
+            fr[n] = _norm(pd.read_csv(u, dtype=object, low_memory=False,
+                                      usecols=lambda c: str(c).strip().upper() in keep))
         except Exception as e:
             raise ValueError('Gagal membaca sheet %s. Pastikan nama sheet benar dan file dibagikan ke "siapa saja yang memiliki link". (%s)' % (n, e))
     return fr
@@ -488,17 +505,67 @@ def get_frames(source, gs_url, gs_mode, upl_key, _upl):
     return load_uploaded(_upl)
 
 
+def _cache_file(source, gs_url, tahun):
+    key = hashlib.sha1(('v3|%s|%s|%s' % (source, gs_url, tahun)).encode('utf-8')).hexdigest()[:16]
+    return os.path.join(CACHE_DIR, 'payload_%s.pkl' % key)
+
+
+def _read_pack(path):
+    with open(path, 'rb') as f:
+        pack = pickle.load(f)
+    return pack['raw'], pack['meta']
+
+
+def _write_pack(path, raw, meta):
+    try:
+        os.makedirs(CACHE_DIR, exist_ok=True)
+        tmp = path + '.tmp'
+        with open(tmp, 'wb') as f:
+            pickle.dump({'raw': raw, 'meta': meta}, f, protocol=4)
+        os.replace(tmp, path)            # tulis aman (tidak rusak bila proses berhenti di tengah)
+    except Exception:
+        pass                             # cache disk hanya percepatan; gagal tulis tidak menghentikan dashboard
+
+
+def _clear_disk():
+    try:
+        for fn in os.listdir(CACHE_DIR):
+            if fn.startswith('payload_'):
+                os.remove(os.path.join(CACHE_DIR, fn))
+    except Exception:
+        pass
+
+
 @st.cache_data(ttl=CACHE_TTL_DETIK, show_spinner=False)
 def get_payload(source, gs_url, gs_mode, upl_key, tahun, _upl):
-    fr = get_frames(source, gs_url, gs_mode, upl_key, _upl)
-    data, raw_rows = build_payload(fr, tahun)
+    path = _cache_file(source, gs_url, tahun)
+    # 1) cache disk masih segar -> tidak membaca Google Sheets sama sekali
+    if os.path.exists(path) and time.time() - os.path.getmtime(path) < CACHE_TTL_DETIK:
+        try:
+            return _read_pack(path)
+        except Exception:
+            pass
+    # 2) baca dari sumber lalu rangkum
+    try:
+        fr = get_frames(source, gs_url, gs_mode, upl_key, _upl)
+        data, raw_rows = build_payload(fr, tahun)
+    except Exception:
+        # sumber gagal (misal timeout Google): pakai cache terakhir bila ada
+        if os.path.exists(path):
+            try:
+                return _read_pack(path)
+            except Exception:
+                pass
+        raise
     now = datetime.now()
     data['at'] = int(now.timestamp() * 1000)
     data['built'] = now.strftime('%Y-%m-%d %H:%M:%S')
     data['src'] = {'sim': 'Data simulasi', 'gsheet': 'Google Sheets', 'upload': 'File upload'}[source]
     raw = json.dumps(data, separators=(',', ':'), ensure_ascii=False)
     ds = sorted(data['S'])
-    meta = {'rows': raw_rows, 'first': ds[0], 'last': ds[-1], 'days': len(ds), 'depts': len(data['d']), 'mb': len(raw.encode('utf-8')) / 1048576}
+    meta = {'rows': raw_rows, 'first': ds[0], 'last': ds[-1], 'days': len(ds), 'depts': len(data['d']),
+            'mb': len(raw.encode('utf-8')) / 1048576}
+    _write_pack(path, raw, meta)
     return raw, meta
 
 
@@ -512,6 +579,7 @@ def main():
                 'iframe{border:0!important}</style>', unsafe_allow_html=True)
 
     if 'refresh' in st.query_params:               # dipicu tombol "Refresh Data" di dalam dashboard
+        _clear_disk()
         st.cache_data.clear()
         st.cache_resource.clear()
         st.query_params.clear()
@@ -545,8 +613,9 @@ def main():
     tahun = sb.selectbox('Tahun data dimuat', [2, 3, 5, 0], index={2: 0, 3: 1, 5: 2, 0: 3}.get(TAHUN_DIMUAT, 0),
                          format_func=lambda v: 'Semua tahun' if v == 0 else '%d tahun terakhir' % v,
                          help='Makin sedikit tahun, makin cepat dan ringan. Minimal 2 tahun agar perbandingan LY tersedia.')
-    height = sb.slider('Tinggi tampilan (px)', 900, 3000, 1600, 100, help='Dashboard menyesuaikan tinggi otomatis; ini hanya nilai awal.')
+    height = sb.slider('Tinggi tampilan (px)', 900, 6000, 2600, 100, help='Dashboard menyesuaikan tinggi otomatis; ini hanya nilai awal.')
     if sb.button('Muat ulang data', use_container_width=True):
+        _clear_disk()
         st.cache_data.clear()
         st.cache_resource.clear()
         st.rerun()
@@ -670,7 +739,7 @@ td.l,th.l{text-align:left}
 <h2>Sales by Channel</h2><div class="card chc"><div class="chh"><b>Kontribusi Sales per Channel</b><span class="mu" id="dnt"></span></div><div class="dnw"><div id="dnC"></div><div class="dnl" id="dnL"></div></div></div><div class="tb"><button class="oa" data-t="c">Buka semua</button><button class="ca">Tutup semua</button></div><div class="note">Klik tanda <b>+</b> pada channel untuk melihat <b>Divisi 1, 2, 3, 4</b>, lalu <b>Total DP</b> dan <b>Total CV</b> channel tersebut. Klik <b>+</b> pada Divisi untuk membuka DP/CV → Group → Brand. Counter = Sales Store - Bazaar - Shop &amp; Talk - B2B. Channel tanpa penjualan tidak ditampilkan.</div><div class="w"><table id="tch"></table></div>
 <h3 class="sub">Indikator Bisnis per Channel</h3><div class="tb"><button class="oa" data-t="bi">Buka semua</button><button class="ca">Tutup semua</button></div><div class="note">Tampil ringkas (angka TY). Klik tanda <b>+</b> pada channel untuk melihat LY dan Growth. Traffic dan CCR hanya tersedia di level total Store, jadi tidak ada per channel. TRX, Bagsize, dan UPT tampil jika TRX channel diisi di DAILY_BUSINESS.</div><div class="w"><table id="tcb"></table></div>
 <h2>Sales Performance</h2><div class="tb"><button class="oa" data-t="p">Buka semua</button><button class="ca">Tutup semua</button></div><div class="note">Klik tanda <b>+</b> untuk membuka bertingkat: Divisi → DP/CV → Group → Brand. Tanda <b>−</b> untuk menutup. Nilai dalam Rupiah (jt = juta, M = miliar). Baris tanpa penjualan tidak ditampilkan.</div><div class="w"><table id="tp"></table></div>
-<div id="wkd" hidden><h2>Sales per Hari (Senin–Minggu)</h2><div class="w"><table id="td"></table></div></div>
+<div id="wkd" hidden><h2>Sales per Hari (Senin–Minggu)</h2><div class="w"><table id="td"></table></div></div><div id="wkS"></div>
 <div id="lkw"><h2>Bazaar per Lokasi</h2><div class="w"><table id="tlk"></table></div></div>
 <div class="bt"><details open><summary><b>Analisis Data &amp; Action Plan</b> <span class="mu">(mengikuti filter aktif)</span></summary><div id="anS"></div></details><details><summary id="vsS">Cek Kualitas Data</summary><div id="vlS" style="margin-top:8px"></div></details></div></div>
 <div id="pB" hidden><div class="note" id="rn4"></div>
@@ -741,11 +810,12 @@ const cellH=(c,m)=>{const v=c.v(m);return td(c.f(v),c.c?c.c(v):'')};
 const perfMf=(r,l,lw)=>pr=>{const m=met(pr,r,l);if(mode=='W')m.lw=sl(pr,lw);return m};
 function perf(G,r,l,lw,id,deep){const cols=perfCols(G),h=rows(tree(deep!==false).concat(totals()),perfMf(r,l,lw),m=>cols.map(c=>cellH(c,m)).join(''));$(id||'tp').innerHTML=hd(['DIVISI / TYPE'].concat(cols.map(c=>c.h)))+(h||EMPTY)}
 function flat(nodes,mf,maxD,d){d=d||0;nodes.forEach(n=>{if(!n.m)n.m=mf(n.pr,n)});nodes=nodes.filter(n=>has(n.m));if(nodes[0]&&nodes[0].sort)nodes.sort((a,b)=>(b.m.ty||0)-(a.m.ty||0));let o=[];nodes.forEach(n=>{o.push({n,d,m:n.m});if(n.kids&&d<maxD)o=o.concat(flat(n.kids(),mf,maxD,d+1))});return o}
-function biData(G,r,l){const bd=a=>{let tr=0,tx=0,ok=0;days(a[0],a[1]).forEach(d=>{const b=D.B[d];if(b){tr+=b[0];tx+=b[1];ok=1}});return ok&&!SC()?[tr,tx]:[null,null]};
+function biData(G,r,l,lw){const bd=a=>{let tr=0,tx=0,ok=0;days(a[0],a[1]).forEach(d=>{const b=D.B[d];if(b){tr+=b[0];tx+=b[1];ok=1}});return ok&&!SC()?[tr,tx]:[null,null]};
  const [tr,tx]=bd(r),[lt,lx]=bd(l),bs=(s,q,t,x)=>({s,tf:t,x,q,bag:dv(s,x),upt:dv(q,x),aur:dv(s,q),ccr:dv(x,t)}),T1=bs(G.ty,G.qty,tr,tx),L1=bs(G.ly,G.lq,lt,lx);
- return[['SALES','s',rp],['TRAFFIC','tf',v=>nm(v,0)],['TRX','x',v=>nm(v,0)],['QTY','q',v=>nm(v,0)],['BAGSIZE','bag',rp],['UPT','upt',v=>nm(v,2)],['AUR','aur',rp],['CCR','ccr',pc]].map(([n,k,f])=>{const a=T1[k],b=L1[k];return{n,f,a,b,g:g(a,b),o:sub(a,b),ccr:n=='CCR'}})}
-function biTable(G,r,l){const R=biData(G,r,l).filter(x=>!SC()||['SALES','QTY','AUR'].includes(x.n)),pp=x=>x.ccr&&x.a!=null&&x.b!=null?L((x.a-x.b)*100,{maximumFractionDigits:1})+' pp':sg(x.g);
- const def=[].concat(HL?[['LY',x=>x.f(x.b),null,'']]:[],[['TY',x=>x.f(x.a),null,'t']],HL?[['GROWTH',pp,x=>cl(x.g),''],['O/U',x=>x.ccr?'':x.f(x.o),x=>cl(x.o),'']]:[]);
+ const wk=mode=='W'&&HLW&&lw,W2=wk?met(AP,lw,lyr(lw)):null,[wt,wx]=wk?bd(lw):[null,null],W1=wk?bs(W2.ty,W2.qty,wt,wx):null;
+ return[['SALES','s',rp],['TRAFFIC','tf',v=>nm(v,0)],['TRX','x',v=>nm(v,0)],['QTY','q',v=>nm(v,0)],['BAGSIZE','bag',rp],['UPT','upt',v=>nm(v,2)],['AUR','aur',rp],['CCR','ccr',pc]].map(([n,k,f])=>{const a=T1[k],b=L1[k],w=W1?W1[k]:null;return{n,f,a,b,w,g:g(a,b),o:sub(a,b),gw:g(a,w),ccr:n=='CCR'}})}
+function biTable(G,r,l,lw){const R=biData(G,r,l,lw).filter(x=>!SC()||['SALES','QTY','AUR'].includes(x.n)),pp=x=>x.ccr&&x.a!=null&&x.b!=null?L((x.a-x.b)*100,{maximumFractionDigits:1})+' pp':sg(x.g);
+ const ppw=x=>x.ccr&&x.a!=null&&x.w!=null?L((x.a-x.w)*100,{maximumFractionDigits:1})+' pp':sg(x.gw);const wk=!!(mode=='W'&&HLW&&R.some(x=>x.w!=null));const def=[].concat(wk?[['LW',x=>x.f(x.w),null,'']]:[],HL?[['LY',x=>x.f(x.b),null,'']]:[],[['TY',x=>x.f(x.a),null,'t']],wk?[['vs LW %',ppw,x=>cl(x.gw),'']]:[],HL?[['GROWTH',pp,x=>cl(x.g),''],['O/U',x=>x.ccr?'':x.f(x.o),x=>cl(x.o),'']]:[]);
  $('tbi').innerHTML=hd(['KPI'].concat(R.map(x=>x.n)))+def.map(([n,f,c,k])=>`<tr class="${k}"><td>${n}</td>${R.map(x=>td(f(x),c?c(x):'')).join('')}</tr>`).join('')+(SC()?`<tr><td colspan="${R.length+1}" class="l mu" style="white-space:normal">Traffic, TRX, Bagsize, UPT, dan CCR hanya tersedia di level total Store, sehingga disembunyikan saat filter aktif.</td></tr>`:'')}
 function chData(G,r,l){return CHS.map(([n,c])=>({n,c,m:chm(c,AP,r,l)})).filter(x=>has(x.m))}
 function kpiData(G,r){const e=r[1],m0=new Date(Date.UTC(e.getUTCFullYear(),e.getUTCMonth(),1)),me=new Date(Date.UTC(e.getUTCFullYear(),e.getUTCMonth()+1,0)),mt=met(AP,[m0,e],lyr([m0,e]),'MTD');
@@ -784,13 +854,46 @@ function dayTable(r,G){const a=dt(A),hr=['Senin','Selasa','Rabu','Kamis','Jumat'
  for(let i=0;i<7;i++){const d=add(a,i),v=[tot(iso(d)),tot(iso(add(d,-7))),tot(lyd(iso(d)))];if(v[0]==null)continue;const x=g(v[0],v[1]),z=g(v[0],v[2]);
   h+=`<tr><td>${hr[i]} ${fs(d)}</td>${td(rp(v[0]))}${HLW?td(rp(v[1]))+td(sg(x),cl(x)):''}${HL?td(rp(v[2]))+td(sg(z),cl(z)):''}</tr>`}
  $('td').innerHTML=hd(['HARI','TW'].concat(HLW?['LW','vs LW']:[],HL?['LY','vs LY']:[]))+(h||EMPTY)}
+/* ---------- weekly: TW vs LW vs LY per hari (Senin-Minggu) ---------- */
+const WD=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];
+const apDay=d=>{const x=S[d];if(!x)return null;let s=null;for(const k in x)if(AP(k))s=(s||0)+x[k][0];return s};
+const divDay=(i,d)=>{const x=S[d];if(!x)return null;let s=null;for(const k of ids)if(x[k]&&DI[k][0]=='DIVISI '+i)s=(s||0)+x[k][0];return s};
+const chDay=(c,d)=>{if(c=='CT'){const t=apDay(d);return t==null?null:t-['BAZAAR','SNT','B2B'].reduce((z,q)=>z+(chDay(q,d)||0),0)}const m=D.CH[c]&&D.CH[c][d];if(!m)return null;let s=null;for(const k in m)if(AP(k))s=(s||0)+m[k];return s};
+const tgtDay=d=>{const m=T[d.slice(0,7)],q=PC[d];if(!m||q==null)return null;let s=null;for(const k of ids)if(m[k]!=null)s=(s||0)+m[k]*q;return s};
+function wkBlock(title,fn){
+  const a=dt(A);let rw='',tT=0,tL=0,tY=0,any=0;
+  for(let i=0;i<7;i++){
+    const d=iso(add(a,i)),ld=iso(add(a,i-7)),yd=lyd(d);
+    const tw=fn(d),lw=fn(ld),ly=fn(yd);
+    if(tw==null&&lw==null&&ly==null)continue;
+    any=1;if(tw!=null){tT+=tw;tL+=lw||0;tY+=ly||0}   /* total hanya hari yang sudah ada datanya */
+    const x=g(tw,lw),z=g(tw,ly);
+    rw+=`<tr><td>${WD[i]} ${fs(add(a,i))}</td>${td(rp(tw))}${td(rp(lw))}${td(rp(ly))}${td(sg(x),cl(x))}${td(sg(z),cl(z))}</tr>`;
+  }
+  if(!any)return '';
+  const x=g(tT,tL),z=g(tT,tY);
+  rw+=`<tr class="t"><td>TOTAL MINGGU</td>${td(rp(tT))}${td(rp(tL))}${td(rp(tY))}${td(sg(x),cl(x))}${td(sg(z),cl(z))}</tr>`;
+  return `<h3 class="sub">${title}</h3><div class="w"><table>${hd(['HARI','TW','LW','LY','vs LW %','vs LY %'])}${rw}</table></div>`;
+}
+function weekAll(){
+  const el=$('wkS');if(!el)return;
+  if(mode!='W'||!D){el.innerHTML='';return}
+  const b=[];
+  b.push(wkBlock('Bisnis Indikator: Traffic Store',d=>!SC()&&D.B[d]?D.B[d][0]:null));
+  b.push(wkBlock('Bisnis Indikator: TRX Store',d=>!SC()&&D.B[d]?D.B[d][1]:null));
+  b.push(wkBlock('Sales Total (Store)',apDay));
+  b.push(wkBlock('Target Harian (Store)',tgtDay));
+  CHS.forEach(([n,c])=>b.push(wkBlock('Channel: '+n,d=>chDay(c,d))));
+  [1,2,3,4].forEach(i=>b.push(wkBlock('Divisi '+i,d=>divDay(i,d))));
+  el.innerHTML=b.join('');
+}
 /* ---------- render ---------- */
 function ctx(){const r=rng(),l=lyr(r),lw=r.map(d=>add(d,-7));HT=hasS(r);HL=hasS(l);HLW=mode=='W'&&hasS(lw);const G=met(AP,r,l);if(mode=='W')G.lw=sl(AP,lw);return{r,l,lw,G}}
 function render(){if(!D)return;const {r,l,lw,G}=ctx();if(PRES){renderPres(G,r,l,lw);return}render0(r,l,lw,G);bottom(G,r,l,lw)}
 function render0(r,l,lw,G){
  const clip=B>LAST?' (sampai data terakhir)':'',txt=`Periode TY: <b>${fm(r[0])} – ${fm(r[1])}</b>${clip} · LY (${mode=='W'?'minggu setara, −364 hari':cal=='F'?'Fiscal, −364 hari':'Gregorian'}): <b>${fm(l[0])} – ${fm(l[1])}</b>${HLW?` · LW: <b>${fm(lw[0])} – ${fm(lw[1])}</b>`:''}${HL?'':' · <span class="warn">Data LY belum tersedia untuk periode ini</span>'}${r[0]>r[1]?' · <span class="warn">Periode ini belum memiliki data penjualan (data terakhir '+fm(dt(LAST))+')</span>':''}${(G.miss&&G.miss.length)?' · <span class="warn">Target belum lengkap untuk bulan '+(G.miss.length>4?MS[+G.miss[0].slice(5)-1]+' '+G.miss[0].slice(0,4)+' s/d '+MS[+G.miss[G.miss.length-1].slice(5)-1]+' '+G.miss[G.miss.length-1].slice(0,4)+' ('+G.miss.length+' bulan)':G.miss.map(m=>MS[+m.slice(5)-1]+' '+m.slice(0,4)).join(', '))+': Target, Achievement, dan Gap tampil N/A</span>':''}`;
  $('rn').innerHTML=txt;$('rn4').innerHTML=txt;
- if(pg=='s'){chartSummary(r,l,lw);$('kS').innerHTML=kpiHTML(G,r);perf(G,r,l,lw);$('wkd').hidden=mode!='W';if(mode=='W')dayTable(r,G);biTable(G,r,l);channelSection(G,r,l);}
+ if(pg=='s'){chartSummary(r,l,lw);$('kS').innerHTML=kpiHTML(G,r);perf(G,r,l,lw);$('wkd').hidden=mode!='W';if(mode=='W')dayTable(r,G);biTable(G,r,l,lw);channelSection(G,r,l,lw);weekAll();}
  else if(pg=='b'){renderBrand(G,r,l)}}
 /* ---------- filter periode ---------- */
 function fillWeeks(){$('sw').innerHTML=weeksOf(y).map((m,i)=>`<option value="${i+1}">Week-${P(i+1)} · ${fs(m)} – ${fs(add(m,6))}</option>`).join('')}
@@ -866,22 +969,23 @@ function qs(pr,a){let s=0,h=0;days(a[0],a[1]).forEach(d=>{const x=S[d];if(x){h=1
 function chQS(c,pr,a){let s=0;const m=D.CQ[c]||{};days(a[0],a[1]).forEach(d=>{const x=m[d];if(x)for(const k in x)if(pr(k))s+=x[k]});return s}
 function chQ(c,pr,a,has){if(!has)return null;if(c=='CT')return qs(pr,a)-['BAZAAR','SNT','B2B'].reduce((z,q)=>z+(chQ(q,pr,a,has)||0),0);return D.CQ[c]&&Object.keys(D.CQ[c]).length?chQS(c,pr,a):null}
 function chTrx(c,a){if(SC())return null;const i=c=='ALL'?1:CHX[c];let s=0,ok=0;days(a[0],a[1]).forEach(d=>{const b=D.B[d];if(b&&b[i]!=null){s+=b[i];ok=1}});return ok?s:null}
-function chBiData(G,r,l){const it=CHS.map(([n,c])=>({n,c})).concat([{n:'TOTAL CHANNEL',c:'ALL'}]),
+function chBiData(G,r,l,lw){const it=CHS.map(([n,c])=>({n,c})).concat([{n:'TOTAL CHANNEL',c:'ALL'}]),
  val=(c,a,has)=>{if(!has)return null;const all=c=='ALL',s=all?sl(AP,a):chv(c,AP,a,has),q=all?qs(AP,a):chQ(c,AP,a,has),x=chTrx(c,a);return{s,x,q,bag:dv(s,x),upt:dv(q,x),aur:dv(s,q)}};
- const gs=it.map(i=>({n:i.n,all:i.c=='ALL',ty:val(i.c,r,HT),ly:val(i.c,l,HL)})).filter(x=>x.ty&&((x.ty.s||0)!==0||(x.ly&&(x.ly.s||0)!==0)));
+ const gs=it.map(i=>({n:i.n,all:i.c=='ALL',ty:val(i.c,r,HT),ly:val(i.c,l,HL),wv:val(i.c,lw,!!(mode=='W'&&HLW&&lw))})).filter(x=>x.ty&&((x.ty.s||0)!==0||(x.ly&&(x.ly.s||0)!==0)));
  const anyX=gs.some(x=>x.ty.x!=null||(x.ly&&x.ly.x!=null)),n0=v=>nm(v,0);
  const cols=[{h:'SALES',k:'s',f:rp},{h:'TRX',k:'x',f:n0,need:1},{h:'QTY',k:'q',f:n0},{h:'BAGSIZE',k:'bag',f:rp,need:1},{h:'UPT',k:'upt',f:v=>nm(v,2),need:1},{h:'AUR',k:'aur',f:rp}].filter(c=>!c.need||anyX);
  return{cols,gs}}
-function chBiRows(D2){const {cols,gs}=D2,out=[];gs.forEach(x=>{const nf=c=>v=>v==null?'–':c.f(v);out.push({n:x.n,all:x.all,gn:x.n,more:!!(HL&&x.ly),p:'TY',v:cols.map(c=>x.ty[c.k]),f:cols.map(nf),first:1});
+function chBiRows(D2){const {cols,gs}=D2,out=[];gs.forEach(x=>{const nf=c=>v=>v==null?'–':c.f(v);out.push({n:x.n,all:x.all,gn:x.n,more:!!((HL&&x.ly)||x.wv),p:'TY',v:cols.map(c=>x.ty[c.k]),f:cols.map(nf),first:1});
+ if(x.wv){out.push({n:'',all:x.all,gn:x.n,p:'LW',v:cols.map(c=>x.wv[c.k]),f:cols.map(nf)});out.push({n:'',all:x.all,gn:x.n,p:'vs LW',v:cols.map(c=>g(x.ty[c.k],x.wv[c.k])),f:cols.map(()=>v=>v==null?'–':sg(v)),g:1})}
  if(HL&&x.ly){out.push({n:'',all:x.all,gn:x.n,p:'LY',v:cols.map(c=>x.ly[c.k]),f:cols.map(nf)});out.push({n:'',all:x.all,gn:x.n,p:'GROWTH',v:cols.map(c=>g(x.ty[c.k],x.ly[c.k])),f:cols.map(()=>v=>v==null?'–':sg(v)),g:1})}});return out}
-function chBiTable(G,r,l){const D2=chBiData(G,r,l),R2=chBiRows(D2).filter(x=>x.first||open.has('BI'+x.gn));
+function chBiTable(G,r,l,lw){const D2=chBiData(G,r,l,lw),R2=chBiRows(D2).filter(x=>x.first||mode=='W'||open.has('BI'+x.gn));
  $('tcb').innerHTML=hd(['CHANNEL','PERIODE'].concat(D2.cols.map(c=>c.h)))+(R2.length?R2.map(x=>{const o=open.has('BI'+x.gn);
   return`<tr class="${x.all?'t':''}${x.first&&x.more?' tg':''}"${x.first?` data-id="${encodeURIComponent('BI'+x.gn)}"`:''}><td>${x.first?`<span class="pm${x.more?'':' e'}">${x.more?(o?'−':'+'):''}</span>${esc(x.n)}`:'<span class="mu"></span>'}</td>${td(x.p,'l mu')}${x.v.map((v,i)=>td(x.f[i](v),x.g?cl(v):'')).join('')}</tr>`}).join(''):'<tr><td>Tidak ada penjualan pada periode ini</td></tr>')}
-function channelSection(G,r,l){chBiTable(G,r,l);donutChannel(G,r,l);
+function channelSection(G,r,l,lw){chBiTable(G,r,l,lw);donutChannel(G,r,l);
  const tots=c=>[{id:c+'tdp',label:'TOTAL DP',lv:1,cls:'t',ch:c,f:['TOTAL DP','','',''],pr:typePr('DP')},{id:c+'tcv',label:'TOTAL CV',lv:1,cls:'t',ch:c,f:['TOTAL CV','','',''],pr:typePr('CV')}];
  const roots=CHS.map(([n,c])=>({id:'C'+c,label:n,lv:0,k:'ch',ch:c,pr:AP,kids:()=>tree(true,c).concat(tots(c))})).concat([{id:'ctot',label:'TOTAL CHANNEL',lv:0,cls:'g',ch:'ALL',pr:AP}]);
- const mf=(pr,n)=>n.ch=='ALL'?{ty:G.ty,ly:G.ly,gr:G.gr,ou:G.ou}:chm(n.ch,pr,r,l);
- $('tch').innerHTML=hd(['CHANNEL / DIVISI'].concat(HL?['SALES LY']:[],['SALES TY'],HL?['GROWTH %','O/U']:[]))+(rows(roots,mf,m=>(HL?td(rp(m.ly)):'')+td(rp(m.ty))+(HL?td(sg(m.gr),cl(m.gr))+td(rp(m.ou),cl(m.ou)):'')+'')||'<tr><td>Tidak ada penjualan pada periode ini</td></tr>');
+ const mf=(pr,n)=>{const wv=(mode=='W'&&HLW&&lw)?(n.ch=='ALL'?sl(pr,lw):chv(n.ch,pr,lw,HLW)):null,m=n.ch=='ALL'?{ty:G.ty,ly:G.ly,gr:G.gr,ou:G.ou}:chm(n.ch,pr,r,l);m.wv=wv;m.vw=g(m.ty,wv);return m};
+ const wk=!!(mode=='W'&&HLW&&lw);$('tch').innerHTML=hd(['CHANNEL / DIVISI'].concat(wk?['SALES LW']:[],HL?['SALES LY']:[],['SALES TY'],wk?['vs LW %']:[],HL?['GROWTH %','O/U']:[]))+(rows(roots,mf,m=>(wk?td(rp(m.wv)):'')+(HL?td(rp(m.ly)):'')+td(rp(m.ty))+(wk?td(sg(m.vw),cl(m.vw)):'')+(HL?td(sg(m.gr),cl(m.gr))+td(rp(m.ou),cl(m.ou)):'')+'')||'<tr><td>Tidak ada penjualan pada periode ini</td></tr>');
  const o=lokData(r,l);$('lkw').hidden=!o.rows.length;if(!o.rows.length)return;const gt=g(o.bt,o.bl);
  $('tlk').innerHTML=hd(['LOKASI BAZAAR'].concat(o.hl?['SALES LY']:[],['SALES TY'],o.hl?['GROWTH %','O/U']:[],['KONTRI thd BAZAAR']))+o.rows.map(x=>`<tr><td>${esc(x.n)}</td>${o.hl?td(rp(x.ly)):''}${td(rp(x.ty))}${o.hl?td(sg(x.gr),cl(x.gr))+td(rp(x.ou),cl(x.ou)):''}${td(pc(dv(x.ty,o.bt)))}</tr>`).join('')+`<tr class="t"><td>TOTAL BAZAAR</td>${o.hl?td(rp(o.bl)):''}${td(rp(o.bt))}${o.hl?td(sg(gt),cl(gt))+td(rp(sub(o.bt,o.bl)),cl(sub(o.bt,o.bl))):''}${td(pc(1))}</tr>`}
 /* ---------- Export ---------- */
