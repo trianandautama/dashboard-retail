@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-Retail Executive Intelligence Dashboard 2027  -  Streamlit
+DASHBOARD MDS BIP MALL BANDUNG  -  Streamlit
 
 Langsung jalan dengan DATA SIMULASI (tanpa Google Sheets):
     pip install -r requirements.txt
@@ -573,13 +573,14 @@ def get_payload(source, gs_url, gs_mode, upl_key, tahun, _upl):
 #  Aplikasi Streamlit
 # -----------------------------------------------------------------------------------------------------
 def main():
-    st.set_page_config(page_title='Retail Executive Intelligence Dashboard 2027', page_icon='📊',
+    st.set_page_config(page_title='DASHBOARD MDS BIP MALL BANDUNG', page_icon='📊',
                        layout='wide', initial_sidebar_state='collapsed')
     st.markdown('<style>footer,#MainMenu{visibility:hidden}.block-container{padding:0.6rem 0 0 0!important;max-width:100%!important}'
                 'iframe{border:0!important}'
-                '[data-testid="stHeader"]{background:transparent!important;pointer-events:none}'
-                '[data-testid="stHeader"] button{pointer-events:auto}'
-                '[data-testid="stToolbar"],[data-testid="stDecoration"],[data-testid="stStatusWidget"]{display:none!important}</style>', unsafe_allow_html=True)
+                '[data-testid="stHeader"]{display:none!important}'
+                '[data-testid="stDecoration"],[data-testid="stStatusWidget"]{display:none!important}'
+                'body.sbar-on [data-testid="stHeader"]{display:flex!important}'
+                'body.sbar-on .block-container{padding-top:3.4rem!important}</style>', unsafe_allow_html=True)
 
     if 'refresh' in st.query_params:               # dipicu tombol "Refresh Data" di dalam dashboard
         _clear_disk()
@@ -648,7 +649,7 @@ def main():
 #  TAMPILAN DASHBOARD (HTML/JS) - sama persis dengan versi Apps Script terakhir
 # =====================================================================================================
 DASHBOARD_HTML = r'''<!DOCTYPE html>
-<html lang="id"><head><title>Retail Executive Intelligence Dashboard 2027</title><meta charset="utf-8">
+<html lang="id"><head><title>DASHBOARD MDS BIP MALL BANDUNG</title><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
 :root{--hd:#14284b;--c1:#14284b;--c2:#9aa6bd;--c3:#e8890c;--c4:#1f9d8b;--c5:#7b4fc4;--bar:#14284b;--bg:#f3f5f9;--card:#fff;--tx:#1b2438;--mu:#6b768c;--nv:#14284b;--ln:#e3e7ef;--up:#12803c;--dn:#c62828;--tt:#e9eef8;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
@@ -656,7 +657,7 @@ DASHBOARD_HTML = r'''<!DOCTYPE html>
 :root[data-theme="dark"]{--hd:#a9c2ff;--c1:#7fa6ff;--c2:#7d8aa6;--c3:#ffb454;--c4:#4fd1c0;--c5:#b794f6;--bar:#7fa6ff;--bg:#0f1626;--card:#18223a;--tx:#e8edf8;--mu:#97a3bd;--nv:#243a66;--ln:#2b3858;--up:#4cd07d;--dn:#ff7a7a;--tt:#223155;color-scheme:dark}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-body.hdr-off header{display:none}#hdrB{position:fixed;top:6px;right:8px;z-index:60;font-size:12px;padding:4px 10px;border-radius:14px;opacity:.9}header{background:linear-gradient(135deg,#14284b,#1d3a6e);color:#fff;padding:16px 20px}.hw{max-width:1250px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}header h1{margin:0;font-size:20px;letter-spacing:.01em}header p{margin:3px 0 0;font-size:12.5px;opacity:.8}
+#sbB{position:fixed;top:4px;right:4px;z-index:60;font-size:11px;padding:3px 9px;border-radius:12px;opacity:.85}header{background:linear-gradient(135deg,#14284b,#1d3a6e);color:#fff;padding:16px 20px}.hw{max-width:1250px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}header h1{margin:0;font-size:20px;letter-spacing:.01em}header p{margin:3px 0 0;font-size:12.5px;opacity:.8}
 .hr{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}.hact{display:flex;flex-wrap:wrap;gap:6px}
 header .seg{border-color:rgba(255,255,255,.3)}header .seg button{background:transparent;color:#fff;border-color:rgba(255,255,255,.25)}header .seg button.on{background:#fff;color:#14284b}
 header .ab{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)}header .ab.pri{background:#fff;color:#14284b;border-color:#fff;font-weight:600}
@@ -724,8 +725,8 @@ td.l,th.l{text-align:left}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head><body>
-<button class="ab" id="hdrB" title="Tampilkan atau sembunyikan judul dan tombol">Tampilkan judul</button>
-<header><div class="hw"><div><h1>Retail Executive Intelligence Dashboard 2027</h1><p id="sub">Memuat data…</p></div>
+<button class="ab" id="sbB" title="Tampilkan atau sembunyikan bar Streamlit">Tampilkan menu</button>
+<header><div class="hw"><div><h1>DASHBOARD MDS BIP MALL BANDUNG</h1><p id="sub">Memuat data…</p></div>
 <div class="hr"><span class="seg"><button class="pg on" data-p="s">Summary</button><button class="pg" data-p="b">Brand Performance</button></span>
 <span class="hact"><button class="ab" id="xr" title="Muat ulang data terbaru (abaikan cache)">Refresh Data</button><button class="ab" id="xa4">PDF A4</button><button class="ab" id="xa3">PDF A3</button><button class="ab" id="xx">Excel</button><button class="ab pri" id="xp">Presentation</button></span></div></div></header>
 <div class="cp"><div>
@@ -755,7 +756,7 @@ td.l,th.l{text-align:left}
 <h2>Top Decline Contributors <span class="mu" style="font-weight:400;font-size:13px">(penurunan nominal terbesar vs LY)</span></h2><div class="w"><table id="tb4" class="nk"></table></div>
 <div class="note">Brand tanpa penjualan tidak diikutkan. Contribution % = Sales TY brand terhadap total Sales Store. O/U = Sales TY - Sales LY. Filter Divisi, DP/CV, Group, dan periode berlaku di semua halaman.</div><div class="bt"><details open><summary><b>Analisis Data &amp; Action Plan</b> <span class="mu">(mengikuti filter aktif)</span></summary><div id="anB"></div></details><details><summary id="vsB">Cek Kualitas Data</summary><div id="vlB" style="margin-top:8px"></div></details></div></div>
 <p class="note">Target Berjalan = target bulanan × persentase harian sampai tanggal laporan. Achievement dibanding Target Berjalan. Periode yang belum selesai dihitung sampai data terakhir. Data yang belum ada ditulis N/A atau tidak ditampilkan.</p></main>
-<div id="pP" hidden><div class="ph"><div><div class="pt">Retail Executive Intelligence Dashboard 2027</div><div class="ps" id="ppn"></div></div>
+<div id="pP" hidden><div class="ph"><div><div class="pt">DASHBOARD MDS BIP MALL BANDUNG</div><div class="ps" id="ppn"></div></div>
 <div class="pc"><span class="seg" id="ppm"><button data-m="D">Daily</button><button data-m="W">Weekly</button><button data-m="MTD">MTD</button><button data-m="YTD">YTD</button></span><button class="ab" id="pdt">Tampilkan Detail</button><button class="ab" id="pex">Keluar</button></div></div>
 <div class="pk" id="pkk"></div>
 <div class="pg2"><div class="card chc"><div class="chh"><b id="ctP"></b><span class="lgs" id="lgP"></span></div><div class="chw" id="cwP"></div></div><div class="card pin"><h3>Insight Utama</h3><ul id="pin"></ul></div></div>
@@ -1031,14 +1032,14 @@ async function exportPDF(size){const J=window.jspdf&&window.jspdf.jsPDF;if(!J){t
  blist('Top '+NN+' Brands (Sales TY)',B.top,bcols);blist('Bottom '+NN+' Brands ('+(B.gb?'Growth vs LY terendah':'Achievement terendah')+')',B.bottom,bcols);
  if(HL){blist('Top Growth Contributors',B.gain,gcols);blist('Top Decline Contributors',B.loss,gcols)}
  doc.addPage();y=H('Catatan Definisi KPI',22);tbl(['KPI','DEFINISI'].map(x=>x),DEF.map(d=>[cell(d[0],'',{fontStyle:'bold'}),cell(d[1])]),{y,left:2});
- const N=doc.getNumberOfPages();for(let i=1;i<=N;i++){doc.setPage(i);doc.setFillColor(...NAVY);doc.rect(0,0,PW,15,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text('Retail Executive Intelligence Dashboard 2027',M,9.5);
+ const N=doc.getNumberOfPages();for(let i=1;i<=N;i++){doc.setPage(i);doc.setFillColor(...NAVY);doc.rect(0,0,PW,15,'F');doc.setTextColor(255);doc.setFont('helvetica','bold');doc.setFontSize(11);doc.text('DASHBOARD MDS BIP MALL BANDUNG',M,9.5);
   doc.setFont('helvetica','normal');doc.setFontSize(8.5);doc.text(san('Periode '+fm(r[0])+' - '+fm(r[1])+'  |  '+modeName[mode]),PW-M,9.5,{align:'right'});
   doc.setDrawColor(200,208,222);doc.line(M,PH-9,PW-M,PH-9);doc.setTextColor(110,120,140);doc.setFontSize(7.5);doc.text(san('Data terakhir '+fm(dt(LAST))+'  |  '+filterText()),M,PH-5);doc.text('Halaman '+i+' dari '+N,PW-M,PH-5,{align:'right'})}
  await saveFile('Retail_Executive_'+modeName[mode]+'_'+A+'_'+B_(r)+'_'+size+'.pdf',doc.output('blob'))}
 const B_=r=>iso(r[1]);
 async function exportXLSX(){const X=window.XLSX;if(!X){toast('Library Excel belum termuat (butuh koneksi internet).');return}
  const {r,l,lw,G}=ctx(),wb=X.utils.book_new(),add_=(name,aoa,types,w)=>{const ws=X.utils.aoa_to_sheet(aoa);aoa.forEach((row,i)=>{if(!i)return;row.forEach((v,j)=>{const c=ws[X.utils.encode_cell({r:i,c:j})];if(c&&typeof v=='number')c.z=types[j]=='p'?'0.0%':'#,##0'})});ws['!cols']=(w||aoa[0].map(()=>16)).map(x=>({wch:x}));X.utils.book_append_sheet(wb,ws,name)};
- add_('Info',[['Retail Executive Intelligence Dashboard 2027'],['Periode TY',fm(r[0])+' - '+fm(r[1])],['Pembanding LY',fm(l[0])+' - '+fm(l[1])+(HL?'':' (data LY belum tersedia)')],['Filter aktif',filterText()],['Data terakhir',fm(dt(LAST))],['Dibuat',new Date().toLocaleString('id-ID')],[],['Catatan definisi KPI']].concat(DEF),[],[26,90]);
+ add_('Info',[['DASHBOARD MDS BIP MALL BANDUNG'],['Periode TY',fm(r[0])+' - '+fm(r[1])],['Pembanding LY',fm(l[0])+' - '+fm(l[1])+(HL?'':' (data LY belum tersedia)')],['Filter aktif',filterText()],['Data terakhir',fm(dt(LAST))],['Dibuat',new Date().toLocaleString('id-ID')],[],['Catatan definisi KPI']].concat(DEF),[],[26,90]);
  const kd=kpiData(G,r);add_('KPI',[['KPI','Nilai']].concat([['Sales TY',G.ty],['Sales LY',G.ly],['Growth %',G.gr],['Target Full',G.tf],['Target Berjalan',G.tb],['Achievement %',G.ac],['Gap Target',G.gap],['Productivity',G.pd],['Sisa Target Bulan',kd.rem],['Sisa Hari',kd.ml],['Butuh Sales/Hari',kd.need]].map(x=>[x[0],x[1]==null?null:x[1]])),['t',x=>0],[24,20]);
  const kt=wb.Sheets.KPI;[['B3',3],['B7',7]].forEach(([a])=>{});if(kt['B4'])kt['B4'].z='0.0%';if(kt['B7'])kt['B7'].z='0.0%';
  const cols=perfCols(G),fr=flat(tree(true).concat(totals()),perfMf(r,l,lw),9),lvn=n=>n.cls=='g'?'Grand Total':n.cls=='t'?'Subtotal':({dv:'Divisi',ty:'DP/CV',gr:'Group',br:'Brand'})[n.k];
@@ -1156,8 +1157,8 @@ function loadProd(fresh){
  setTimeout(()=>{try{const emb=document.getElementById('embedded-data');if(!emb)throw new Error('Data tidak tertanam. Jalankan dashboard lewat app.py (Streamlit).');setProg(60,'Memproses data…');const d=JSON.parse(emb.textContent);setProg(95,'Menyiapkan tampilan…');setTimeout(()=>{try{init(d)}catch(e){fail(e)}},30)}catch(e){fail(e)}},40)}
 (function(){function fit(){try{const f=window.frameElement;if(f){f.style.height=Math.max(640,document.documentElement.scrollHeight+6)+'px'}}catch(e){}}
  window.addEventListener('load',fit);try{new ResizeObserver(fit).observe(document.body)}catch(e){}setInterval(fit,1200)})();
-const hdrB=$('hdrB');function setHdr(on){document.body.classList.toggle('hdr-off',!on);hdrB.textContent=on?'Sembunyikan judul':'Tampilkan judul'}
-hdrB.onclick=()=>setHdr(document.body.classList.contains('hdr-off'));setHdr(false);
+const sbB=$('sbB');function setSbar(on){try{window.parent.document.body.classList.toggle('sbar-on',!!on)}catch(e){}sbB.textContent=on?'Sembunyikan menu':'Tampilkan menu'}
+sbB.onclick=()=>{const b=window.parent.document.body;setSbar(!b.classList.contains('sbar-on'))};setSbar(false);
 loadProd(false);
 </script></body></html>
 '''
