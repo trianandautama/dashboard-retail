@@ -59,7 +59,6 @@ def parse_flex_date(series):
         "Jan": "Jan", "Feb": "Feb", "Mar": "Mar", "Apr": "Apr", "Jun": "Jun", "Jul": "Jul", "Sep": "Sep"
     }
     s = series.astype(str).str.strip()
-    # Cek apakah numeric (Excel serial date seperti 45658)
     num_s = pd.to_numeric(s, errors="coerce")
     is_serial = num_s.notna() & (num_s > 30000) & (num_s < 60000)
     res = pd.Series(pd.NaT, index=series.index)
@@ -128,7 +127,7 @@ def load_gsheets_data():
         df_s["qty"] = parse_id_num(df_s["QTY"])
         df_s = df_s.groupby(["date", "kode"], as_index=False)[["ty", "qty"]].sum()
 
-        # 5. Baca Sales Channel (data seadanya jika belum lengkap)
+        # 5. Baca Sales Channel
         try:
             df_c = fetch_sheet("SALES_CHANNEL")
             df_c["dt"] = parse_flex_date(df_c["TANGGAL"])
@@ -155,11 +154,12 @@ def load_gsheets_data():
         except Exception:
             df_b = pd.DataFrame(columns=["date", "trf", "trx"])
 
-        # Ambil data terbaru untuk kecepatan browser (45 hari terakhir TY + referensi LY)
+        # FIX UTAMA: Muat seluruh data tahun berjalan (YTD sejak 1 Jan) + minimal 45 hari terakhir
         all_dates = sorted(df_s["date"].unique())
         max_date = all_dates[-1] if all_dates else "2026-12-13"
         max_dt = pd.to_datetime(max_date)
-        min_keep = (max_dt - pd.Timedelta(days=45)).strftime("%Y-%m-%d")
+        ytd_start = f"{max_dt.year}-01-01"
+        min_keep = min(ytd_start, (max_dt - pd.Timedelta(days=45)).strftime("%Y-%m-%d"))
 
         # Siapkan lookup TY, LY Gregorian (-1 tahun), LY Fiscal (-364 hari), LW (-7 hari)
         sales_idx = df_s.set_index(["date", "kode"])[["ty", "qty"]].to_dict("index")
@@ -170,7 +170,7 @@ def load_gsheets_data():
         c_recent = df_c[df_c["date"] >= min_keep].copy() if not df_c.empty else pd.DataFrame(columns=["date","kode","ch","loc","ty","qty"])
         combined = pd.concat([s_recent[["date","kode","ch","loc","ty","qty"]], c_recent[["date","kode","ch","loc","ty","qty"]]], ignore_index=True)
 
-        # Hitung LY_G, LY_F, LW dari SALES_STORE
+        # Hitung LY_G, LY_F, LW dari seluruh histori SALES_STORE
         combined["dt"] = pd.to_datetime(combined["date"])
         combined["d_ly_g"] = (combined["dt"] - pd.DateOffset(years=1)).dt.strftime("%Y-%m-%d")
         combined["d_ly_f"] = (combined["dt"] - pd.Timedelta(days=364)).dt.strftime("%Y-%m-%d")
@@ -221,11 +221,11 @@ def load_gsheets_data():
         out_cols = ["date","kode","div","dpcv","grp","brd","space","ch","loc","ty","ly_g","ly_f","lw","tgt","qty","trx","trf"]
         for c in ["ty","ly_g","ly_f","lw","tgt","qty","trx","trf","space"]:
             combined[c] = pd.to_numeric(combined[c], errors="coerce").fillna(0).round(0).astype(int)
-        return combined[out_cols].to_dict(orient="records"), max_date, None
+        return combined[out_cols].to_dict(orient="records"), max_date, ytd_start, None
     except Exception as e:
-        return [], "2026-12-13", str(e)
+        return [], "2026-12-13", "2026-01-01", str(e)
 
-raw_records, latest_date, load_err = load_gsheets_data()
+raw_records, latest_date, ytd_from, load_err = load_gsheets_data()
 
 if load_err:
     st.error(f"Gagal memuat data dari Google Sheets: {load_err}. Pastikan link spreadsheet sudah diatur 'Anyone with the link can view'.")
@@ -401,7 +401,7 @@ html_app = f"""
 <div class="header">
   <div>
     <div class="h-title">Retail Executive Intelligence Dashboard 2027</div>
-    <div class="h-sub">Terhubung langsung ke Google Sheets • Data terakhir: {latest_date} • Gregorian &amp; Fiscal (−364 hari)</div>
+    <div class="h-sub">Terhubung langsung ke Google Sheets • Data YTD ({ytd_from} s/d {latest_date}) • Gregorian &amp; Fiscal (−364 hari)</div>
   </div>
   <div class="h-actions">
     <div class="seg-tab" id="page-tabs">
@@ -453,7 +453,7 @@ html_app = f"""
 </div>
 
 <div class="live-banner">
-  ✅ <b>LIVE GOOGLE SHEETS</b> — Terhubung ke database <b>Template_Executive_Retail_2027_V9</b> (Data terbaru: {latest_date}). Total baris aktif yang dimuat: <b>{len(raw_records):,}</b> baris.
+  ✅ <b>LIVE GOOGLE SHEETS</b> — Terhubung ke database <b>Template_Executive_Retail_2027_V9</b> (Data YTD penuh sejak {ytd_from} s/d {latest_date}). Total baris aktif yang dimuat: <b>{len(raw_records):,}</b> baris.
 </div>
 
 <div style="font-size:11.5px;color:#94A3B8;margin-bottom:10px;" id="period-info"></div>
@@ -677,7 +677,7 @@ function renderTrend(rows) {{
   if (!dates.length) {{ svg.innerHTML=""; return; }}
   const W=1100, H=230, padL=55, padR=20, padT=18, padB=32;
   const maxV = Math.max(...dates.map(d => Math.max(byDate[d].ty, byDate[d].ly, isW?byDate[d].lw:0, byDate[d].tgt))) * 1.18 || 1;
-  const stepX = (W - padL - padR) / dates.length, bw = Math.min(48, stepX * 0.56);
+  const stepX = (W - padL - padR) / dates.length, bw = Math.min(48, Math.max(2, stepX * 0.65));
   const yOf = v => padT + (1 - v/maxV) * (H - padT - padB);
   let s = "";
   for (let i=0; i<=4; i++) {{
@@ -686,19 +686,20 @@ function renderTrend(rows) {{
     s += `<text x="${{padL-8}}" y="${{y+4}}" fill="#94A3B8" font-size="10.5" text-anchor="end">${{fmtValShort(v)}}</text>`;
   }}
   let lyPts=[], lwPts=[], tgtPts=[];
+  const labelEvery = Math.max(1, Math.ceil(dates.length / 18));
   dates.forEach((d, i) => {{
     const cx = padL + i*stepX + stepX/2, o = byDate[d], yTy = yOf(Math.max(0, o.ty));
-    s += `<rect class="t-bar" data-d="${{d}}" x="${{cx-bw/2}}" y="${{yTy}}" width="${{bw}}" height="${{Math.max(2,(H-padB)-yTy)}}" rx="3" fill="#7AA2F7" style="cursor:pointer"/>`;
+    s += `<rect class="t-bar" data-d="${{d}}" x="${{cx-bw/2}}" y="${{yTy}}" width="${{bw}}" height="${{Math.max(2,(H-padB)-yTy)}}" rx="2" fill="#7AA2F7" style="cursor:pointer"/>`;
     lyPts.push(`${{cx}},${{yOf(Math.max(0,o.ly))}}`);
     lwPts.push(`${{cx}},${{yOf(Math.max(0,o.lw))}}`);
     tgtPts.push(`${{cx}},${{yOf(Math.max(0,o.tgt))}}`);
     const dt = new Date(d+"T00:00:00");
-    const lbl = isW ? HARI_S[dt.getDay()]+" "+dt.getDate() : (i===0?dt.getDate()+" "+BLN[dt.getMonth()]:dt.getDate());
-    if (dates.length <= 20 || i % 2 === 0) s += `<text x="${{cx}}" y="${{H-10}}" fill="#94A3B8" font-size="10.5" text-anchor="middle">${{lbl}}</text>`;
+    const lbl = isW ? HARI_S[dt.getDay()]+" "+dt.getDate() : (dt.getDate()+" "+BLN[dt.getMonth()]);
+    if (i % labelEvery === 0) s += `<text x="${{cx}}" y="${{H-10}}" fill="#94A3B8" font-size="10" text-anchor="middle">${{lbl}}</text>`;
   }});
-  s += `<polyline points="${{lyPts.join(" ")}}" fill="none" stroke="#94A3B8" stroke-width="2"/>`;
-  if (isW) s += `<polyline points="${{lwPts.join(" ")}}" fill="none" stroke="#34D399" stroke-width="2"/>`;
-  s += `<polyline points="${{tgtPts.join(" ")}}" fill="none" stroke="#F59E0B" stroke-width="2" stroke-dasharray="5,4"/>`;
+  s += `<polyline points="${{lyPts.join(" ")}}" fill="none" stroke="#94A3B8" stroke-width="1.8"/>`;
+  if (isW) s += `<polyline points="${{lwPts.join(" ")}}" fill="none" stroke="#34D399" stroke-width="1.8"/>`;
+  s += `<polyline points="${{tgtPts.join(" ")}}" fill="none" stroke="#F59E0B" stroke-width="1.8" stroke-dasharray="5,4"/>`;
   svg.innerHTML = s;
   const tip = document.getElementById("chart-tip");
   svg.querySelectorAll(".t-bar").forEach(el => {{
@@ -721,7 +722,6 @@ function renderBrandPage(rows, totalSales) {{
     map[r.kode].rows.push(r);
   }});
   const list = Object.values(map).map(x => ({{ ...x, ...agg(x.rows) }}));
-  const tm = state.periode==="mtd" ? 3.1 : 1;
   const top10 = [...list].sort((a,b)=>b.ty-a.ty).slice(0,10);
   const bot10 = [...list].sort((a,b)=> state.b10By==="ach" ? a.ach-b.ach : a.gr-b.gr).slice(0,10);
   const topGr = [...list].sort((a,b)=>b.ou-a.ou).slice(0,10);
@@ -738,11 +738,11 @@ function renderBrandPage(rows, totalSales) {{
 
   function makeBrandTbl(arr, showOU=false) {{
     let h = `<thead><tr><th class="left">#</th><th class="left">DIVISION</th><th class="left">DP/CV</th><th class="left">GROUP</th><th class="left">BRAND</th>
-      <th>SALES TY</th><th>SALES LY</th><th>GROWTH %</th>${{showOU?"<th>O/U</th>":""}}<th>TARGET FULL</th><th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th>${{!showOU?"<th>KONTRI %</th>":""}}<th>PRODUCTIVITY</th></tr></thead><tbody>`;
+      <th>SALES TY</th><th>SALES LY</th><th>GROWTH %</th>${{showOU?"<th>O/U</th>":""}}<th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th>${{!showOU?"<th>KONTRI %</th>":""}}<th>PRODUCTIVITY</th></tr></thead><tbody>`;
     arr.forEach((x, idx) => {{
       h += `<tr><td class="left" style="color:#94A3B8;">${{idx+1}}</td><td class="left">${{x.div}}</td><td class="left">${{x.dpcv}}</td><td class="left">${{x.grp}}</td><td class="left" style="font-weight:700;color:#FFF;">${{x.brd}}</td>
         <td>${{fmtValShort(x.ty)}}</td><td>${{fmtValShort(x.ly)}}</td><td class="${{gCls(x.gr)}}">${{fmtPct(x.gr,true)}}</td>${{showOU?`<td class="${{gCls(x.ou)}}">${{fmtValShort(x.ou)}}</td>`:""}}
-        <td>${{fmtValShort(x.tgt*tm)}}</td><td>${{fmtValShort(x.tgt)}}</td><td class="${{aCls(x.ach)}}">${{fmtPct(x.ach)}}</td><td class="${{gCls(x.gap)}}">${{fmtValShort(x.gap)}}</td>${{!showOU?`<td>${{fmtPct(totalSales>0?x.ty/totalSales*100:0)}}</td>`:""}}<td>${{fmtInt(x.prod)}}</td></tr>`;
+        <td>${{fmtValShort(x.tgt)}}</td><td class="${{aCls(x.ach)}}">${{fmtPct(x.ach)}}</td><td class="${{gCls(x.gap)}}">${{fmtValShort(x.gap)}}</td>${{!showOU?`<td>${{fmtPct(totalSales>0?x.ty/totalSales*100:0)}}</td>`:""}}<td>${{fmtInt(x.prod)}}</td></tr>`;
     }});
     return h + "</tbody>";
   }}
@@ -763,9 +763,11 @@ function renderAll() {{
   renderBrandPage(allRows, k.ty);
   renderTrend(allRows);
 
-  const tgtFull = state.periode==="mtd" ? k.tgt * 3.1 : (isW ? k.tgt * 4.4 : k.tgt);
+  const dStart = new Date(state.from+"T00:00:00"), dEnd = new Date(state.to+"T00:00:00");
+  const jmlHari = Math.max(1, Math.round((dEnd - dStart) / 86400000) + 1);
+  const tgtFull = k.tgt;
   const sisaTgt = Math.max(0, tgtFull - k.ty);
-  const sisaHari = state.periode==="mtd" ? 21 : (isW ? 21 : 1);
+  const sisaHari = state.periode === "mtd" ? Math.max(1, new Date(dEnd.getFullYear(), dEnd.getMonth()+1, 0).getDate() - dEnd.getDate()) : 1;
 
   document.getElementById("kpi-grid").innerHTML = `
     <div class="kpi-card"><div class="kpi-lbl">Sales TY</div><div class="kpi-val">${{fmtRpShort(k.ty)}}</div></div>
@@ -773,12 +775,11 @@ function renderAll() {{
     <div class="kpi-card"><div class="kpi-lbl">Growth vs LY</div><div class="kpi-val ${{gCls(k.gr)}}">${{fmtPct(k.gr,true)}}</div></div>
     ${{isW?`<div class="kpi-card"><div class="kpi-lbl">Sales LW</div><div class="kpi-val">${{fmtRpShort(k.lw)}}</div></div>
     <div class="kpi-card"><div class="kpi-lbl">vs Minggu Lalu</div><div class="kpi-val ${{gCls(k.grLw)}}">${{fmtPct(k.grLw,true)}}</div></div>`:""}}
-    <div class="kpi-card"><div class="kpi-lbl">Target Full</div><div class="kpi-val">${{fmtRpShort(tgtFull)}}</div></div>
     <div class="kpi-card"><div class="kpi-lbl">Target Berjalan</div><div class="kpi-val">${{fmtRpShort(k.tgt)}}</div></div>
     <div class="kpi-card"><div class="kpi-lbl">Achievement</div><div class="kpi-val ${{aCls(k.ach)}}">${{fmtPct(k.ach)}}</div></div>
     <div class="kpi-card"><div class="kpi-lbl">Gap to Target</div><div class="kpi-val ${{gCls(k.gap)}}">${{fmtRpShort(k.gap)}}</div></div>
   `;
-  document.getElementById("runrate-bar").innerHTML = `<span>Sisa target bulan ini <b>${{fmtRpShort(sisaTgt)}}</b></span><span>Sisa hari <b>${{sisaHari}}</b></span><span>Butuh Sales/Hari <b>${{fmtRpShort(sisaTgt/sisaHari)}}</b></span>`;
+  document.getElementById("runrate-bar").innerHTML = `<span>Rentang aktif <b>${{jmlHari}} hari</b></span><span>Sales/Hari (Avg) <b>${{fmtRpShort(k.ty/jmlHari)}}</b></span><span>Gap Target Berjalan <b>${{fmtRpShort(k.gap)}}</b></span>`;
 
   const lyBag=k.lyTrx>0?k.ly/k.lyTrx:0, lyUpt=k.lyTrx>0?k.lyQty/k.lyTrx:0, lyAur=k.lyQty>0?k.ly/k.lyQty:0, lyCcr=k.lyTrf>0?k.lyTrx/k.lyTrf*100:0;
   document.getElementById("bi-table").innerHTML = `<thead><tr><th>KPI</th><th>SALES</th><th>TRAFFIC</th><th>TRX</th><th>QTY</th><th>BAGSIZE</th><th>UPT</th><th>AUR</th><th>CCR</th></tr></thead><tbody>
@@ -847,10 +848,9 @@ function renderAll() {{
   document.getElementById("ch-bi-table").innerHTML = cbiHtml;
 
   // Sales Performance
-  const tm = state.periode==="mtd" ? 3.1 : (isW ? 4.4 : 1);
-  let pHtml = `<thead><tr><th>DIVISI / TYPE</th>${{isW?"<th>SALES LW</th>":""}}<th>SALES LY</th><th>SALES TY</th>${{isW?"<th>vs LW %</th>":""}}<th>vs LY %</th><th>O/U</th><th>TARGET FULL</th><th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th><th>KONTRI %</th><th>PRODUCTIVITY</th></tr></thead><tbody>`;
+  let pHtml = `<thead><tr><th>DIVISI / TYPE</th>${{isW?"<th>SALES LW</th>":""}}<th>SALES LY</th><th>SALES TY</th>${{isW?"<th>vs LW %</th>":""}}<th>vs LY %</th><th>O/U</th><th>TARGET BERJALAN</th><th>ACHV %</th><th>GAP TARGET</th><th>KONTRI %</th><th>PRODUCTIVITY</th></tr></thead><tbody>`;
   function pCols(m) {{
-    return `${{isW?`<td>${{fmtValShort(m.lw)}}</td>`:""}}<td>${{fmtValShort(m.ly)}}</td><td>${{fmtValShort(m.ty)}}</td>${{isW?`<td class="${{gCls(m.grLw)}}">${{fmtPct(m.grLw,true)}}</td>`:""}}<td class="${{gCls(m.gr)}}">${{fmtPct(m.gr,true)}}</td><td class="${{gCls(m.ou)}}">${{fmtValShort(m.ou)}}</td><td>${{fmtValShort(m.tgt*tm)}}</td><td>${{fmtValShort(m.tgt)}}</td><td class="${{aCls(m.ach)}}">${{fmtPct(m.ach)}}</td><td class="${{gCls(m.gap)}}">${{fmtValShort(m.gap)}}</td><td>${{fmtPct(k.ty>0?m.ty/k.ty*100:0)}}</td><td>${{fmtInt(m.prod)}}</td>`;
+    return `${{isW?`<td>${{fmtValShort(m.lw)}}</td>`:""}}<td>${{fmtValShort(m.ly)}}</td><td>${{fmtValShort(m.ty)}}</td>${{isW?`<td class="${{gCls(m.grLw)}}">${{fmtPct(m.grLw,true)}}</td>`:""}}<td class="${{gCls(m.gr)}}">${{fmtPct(m.gr,true)}}</td><td class="${{gCls(m.ou)}}">${{fmtValShort(m.ou)}}</td><td>${{fmtValShort(m.tgt)}}</td><td class="${{aCls(m.ach)}}">${{fmtPct(m.ach)}}</td><td class="${{gCls(m.gap)}}">${{fmtValShort(m.gap)}}</td><td>${{fmtPct(k.ty>0?m.ty/k.ty*100:0)}}</td><td>${{fmtInt(m.prod)}}</td>`;
   }}
   divList.forEach(dv => {{
     const dRows = rows.filter(r=>r.div===dv); if (!dRows.length) return;
@@ -920,7 +920,6 @@ function renderAll() {{
   const gUpt = lyUpt>0 ? (k.upt-lyUpt)/lyUpt*100 : 0;
   const gAur = lyAur>0 ? (k.aur-lyAur)/lyAur*100 : 0;
   const dCcr = k.ccr - lyCcr;
-  const runRateDay = sisaHari > 0 ? sisaTgt / sisaHari : 0;
 
   document.getElementById("ana-grid").innerHTML = `
     <div class="ana-box pos-b">
@@ -947,7 +946,6 @@ function renderAll() {{
       <ol>
         <li><b>Recovery Brand Turun (${{topDown.slice(0,2).map(x=>x.b).join(" & ")}}):</b> Audit stok size/SKU best-seller, evaluasi promo kompetitor, dan jalankan bundling akhir pekan.</li>
         <li><b>Amankan Stok Brand Pemenang (${{topUp.slice(0,2).map(x=>x.b).join(", ")}}):</b> Percepat replenishment &amp; perluas display di area prime.</li>
-        <li><b>Kejar Run-Rate Harian:</b> Sisa target <b>${{fmtRpShort(sisaTgt)}}</b> dalam <b>${{sisaHari}} hari</b> &rarr; butuh minimal <b>${{fmtRpShort(runRateDay)}}/hari</b>.</li>
         <li><b>Dorong UPT &amp; CCR di Kasir:</b> Wajibkan add-on selling aksesoris/fast-moving dan briefing konversi harian SPG.</li>
       </ol>
     </div>`;
@@ -982,7 +980,7 @@ document.querySelectorAll("#periode-grp button").forEach(b => {{
     if (state.periode==="daily") {{ state.from="{latest_date}"; state.to="{latest_date}"; }}
     else if (state.periode==="weekly") {{ const [wf,wt]=document.getElementById("f-week").value.split("|"); state.from=wf; state.to=wt; }}
     else if (state.periode==="mtd") {{ state.from="{mtd_from}"; state.to="{latest_date}"; }}
-    else {{ state.from=RAW.reduce((m,r)=>r.date<m?r.date:m, "{latest_date}"); state.to="{latest_date}"; }}
+    else {{ state.from="{ytd_from}"; state.to="{latest_date}"; }}
     document.getElementById("f-from").value=state.from; document.getElementById("f-to").value=state.to;
     renderAll();
   }};
