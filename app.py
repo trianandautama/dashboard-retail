@@ -25,7 +25,7 @@ st.markdown("""
     iframe {
         display: block;
         width: 100% !important;
-        height: 100vh !important;
+        min-height: 100vh !important;
         border: none !important;
     }
     header, footer, #MainMenu {visibility: hidden; height: 0;}
@@ -44,7 +44,6 @@ def parse_id_num(series):
         .str.replace(" ", "", regex=False)
         .str.replace("%", "", regex=False)
     )
-    # Jika ada titik sebagai ribuan & koma sebagai desimal (format Indonesia)
     has_comma = s.str.contains(",", na=False)
     s_clean = np.where(
         has_comma,
@@ -154,23 +153,24 @@ def load_gsheets_data():
         except Exception:
             df_b = pd.DataFrame(columns=["date", "trf", "trx"])
 
-        # FIX UTAMA: Muat seluruh data tahun berjalan (YTD sejak 1 Jan) + minimal 45 hari terakhir
         all_dates = sorted(df_s["date"].unique())
         max_date = all_dates[-1] if all_dates else "2026-12-13"
         max_dt = pd.to_datetime(max_date)
         ytd_start = f"{max_dt.year}-01-01"
         min_keep = min(ytd_start, (max_dt - pd.Timedelta(days=45)).strftime("%Y-%m-%d"))
 
-        # Siapkan lookup TY, LY Gregorian (-1 tahun), LY Fiscal (-364 hari), LW (-7 hari)
+        # Hitung LY_G, LY_F, LW dari seluruh histori SALES_STORE
         sales_idx = df_s.set_index(["date", "kode"])[["ty", "qty"]].to_dict("index")
         s_recent = df_s[df_s["date"] >= min_keep].copy()
         s_recent["ch"] = "COUNTER"
         s_recent["loc"] = ""
 
         c_recent = df_c[df_c["date"] >= min_keep].copy() if not df_c.empty else pd.DataFrame(columns=["date","kode","ch","loc","ty","qty"])
-        combined = pd.concat([s_recent[["date","kode","ch","loc","ty","qty"]], c_recent[["date","kode","ch","loc","ty","qty"]]], ignore_index=True)
+        combined = pd.concat([
+            s_recent[["date","kode","ch","loc","ty","qty"]],
+            c_recent[["date","kode","ch","loc","ty","qty"]]
+        ], ignore_index=True)
 
-        # Hitung LY_G, LY_F, LW dari seluruh histori SALES_STORE
         combined["dt"] = pd.to_datetime(combined["date"])
         combined["d_ly_g"] = (combined["dt"] - pd.DateOffset(years=1)).dt.strftime("%Y-%m-%d")
         combined["d_ly_f"] = (combined["dt"] - pd.Timedelta(days=364)).dt.strftime("%Y-%m-%d")
@@ -218,22 +218,57 @@ def load_gsheets_data():
             combined["trf"] = 0
             combined["trx"] = 0
 
-        out_cols = ["date","kode","div","dpcv","grp","brd","space","ch","loc","ty","ly_g","ly_f","lw","tgt","qty","trx","trf"]
         for c in ["ty","ly_g","ly_f","lw","tgt","qty","trx","trf","space"]:
             combined[c] = pd.to_numeric(combined[c], errors="coerce").fillna(0).round(0).astype(int)
-        return combined[out_cols].to_dict(orient="records"), max_date, ytd_start, None
-    except Exception as e:
-        return [], "2026-12-13", "2026-01-01", str(e)
 
-raw_records, latest_date, ytd_from, load_err = load_gsheets_data()
+        # KOMPRESI PAYLOAD (Mencegah blank screen akibat ukuran JSON srcdoc > batas browser):
+        # Simpan dictionary string unik & kirim array angka ringkas per baris
+        dates_u = sorted(combined["date"].unique().tolist())
+        kodes_u = sorted(combined["kode"].unique().tolist())
+        divs_u = sorted(combined["div"].unique().tolist())
+        dpcvs_u = sorted(combined["dpcv"].unique().tolist())
+        grps_u = sorted(combined["grp"].unique().tolist())
+        brds_u = sorted(combined["brd"].unique().tolist())
+        chs_u = sorted(combined["ch"].unique().tolist())
+        locs_u = sorted(combined["loc"].unique().tolist())
+
+        m_date = {v: i for i, v in enumerate(dates_u)}
+        m_kode = {v: i for i, v in enumerate(kodes_u)}
+        m_div = {v: i for i, v in enumerate(divs_u)}
+        m_dpcv = {v: i for i, v in enumerate(dpcvs_u)}
+        m_grp = {v: i for i, v in enumerate(grps_u)}
+        m_brd = {v: i for i, v in enumerate(brds_u)}
+        m_ch = {v: i for i, v in enumerate(chs_u)}
+        m_loc = {v: i for i, v in enumerate(locs_u)}
+
+        compact_rows = [
+            [
+                m_date[r.date], m_kode[r.kode], m_div[r.div], m_dpcv[r.dpcv],
+                m_grp[r.grp], m_brd[r.brd], int(r.space), m_ch[r.ch], m_loc[r.loc],
+                int(r.ty), int(r.ly_g), int(r.ly_f), int(r.lw), int(r.tgt),
+                int(r.qty), int(r.trx), int(r.trf)
+            ]
+            for r in combined[["date","kode","div","dpcv","grp","brd","space","ch","loc","ty","ly_g","ly_f","lw","tgt","qty","trx","trf"]].itertuples(index=False)
+        ]
+
+        payload = {
+            "d": dates_u, "k": kodes_u, "dv": divs_u, "dp": dpcvs_u,
+            "g": grps_u, "b": brds_u, "c": chs_u, "l": locs_u,
+            "rows": compact_rows
+        }
+        return payload, len(combined), max_date, ytd_start, None
+    except Exception as e:
+        return None, 0, "2026-12-13", "2026-01-01", str(e)
+
+payload, total_rows, latest_date, ytd_from, load_err = load_gsheets_data()
 
 if load_err:
     st.error(f"Gagal memuat data dari Google Sheets: {load_err}. Pastikan link spreadsheet sudah diatur 'Anyone with the link can view'.")
     st.stop()
 
-data_json = json.dumps(raw_records)
+# Aman dari penutupan tag </script> di dalam nama brand/lokasi
+data_json = json.dumps(payload, separators=(",", ":")).replace("</", "<\\/")
 
-# Hitung default tanggal berdasarkan data terbaru di Google Sheets
 latest_dt = pd.to_datetime(latest_date)
 mtd_from = latest_dt.replace(day=1).strftime("%Y-%m-%d")
 week_start = (latest_dt - pd.Timedelta(days=latest_dt.dayofweek)).strftime("%Y-%m-%d")
@@ -254,6 +289,10 @@ html_app = f"""
     margin: 0; padding: 14px 18px 60px 18px;
     background: #0B1222; color: #E2E8F0; font-size: 12.5px;
     overflow-y: auto;
+  }}
+  #err-box {{
+    display: none; background: #450A0A; border: 1px solid #EF4444; color: #FECACA;
+    padding: 12px; border-radius: 8px; margin-bottom: 12px; font-family: monospace;
   }}
   .header {{
     display: flex; justify-content: space-between; align-items: center;
@@ -397,6 +436,7 @@ html_app = f"""
 <style id="print-page-style">@page {{ size: A4 landscape; margin: 6mm; }}</style>
 </head>
 <body>
+<div id="err-box"></div>
 
 <div class="header">
   <div>
@@ -453,7 +493,7 @@ html_app = f"""
 </div>
 
 <div class="live-banner">
-  ✅ <b>LIVE GOOGLE SHEETS</b> — Terhubung ke database <b>Template_Executive_Retail_2027_V9</b> (Data YTD penuh sejak {ytd_from} s/d {latest_date}). Total baris aktif yang dimuat: <b>{len(raw_records):,}</b> baris.
+  ✅ <b>LIVE GOOGLE SHEETS</b> — Terhubung ke database <b>Template_Executive_Retail_2027_V9</b> (Data YTD penuh sejak {ytd_from} s/d {latest_date}). Total baris aktif yang dimuat: <b>{total_rows:,}</b> baris (mode kompresi cepat).
 </div>
 
 <div style="font-size:11.5px;color:#94A3B8;margin-bottom:10px;" id="period-info"></div>
@@ -548,8 +588,23 @@ html_app = f"""
 <div id="chart-tip"></div>
 
 <script>
-const RAW = {data_json};
-const CH_ORDER = [...new Set(["COUNTER", "BAZAAR", "SHOP & TALK", "B2B", ...RAW.map(r=>r.ch)])];
+window.onerror = function(msg, url, line, col, err) {{
+  const b = document.getElementById("err-box");
+  if (b) {{
+    b.style.display = "block";
+    b.textContent = "JS Error: " + msg + " (line " + line + ":" + col + ")";
+  }}
+}};
+
+const P = {data_json};
+const RAW = P.rows.map(r => ({{
+  date: P.d[r[0]], kode: P.k[r[1]], div: P.dv[r[2]], dpcv: P.dp[r[3]],
+  grp: P.g[r[4]], brd: P.b[r[5]], space: r[6], ch: P.c[r[7]], loc: P.l[r[8]],
+  ty: r[9], ly_g: r[10], ly_f: r[11], lw: r[12], tgt: r[13],
+  qty: r[14], trx: r[15], trf: r[16]
+}}));
+
+const CH_ORDER = [...new Set(["COUNTER", "BAZAAR", "SHOP & TALK", "B2B", ...P.c])];
 const CH_COLORS = {{ "COUNTER": "#7AA2F7", "BAZAAR": "#34D399", "SHOP & TALK": "#FBBF24", "B2B": "#C084FC" }};
 const HARI = ["Minggu", "Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu"];
 const HARI_S = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
@@ -765,9 +820,6 @@ function renderAll() {{
 
   const dStart = new Date(state.from+"T00:00:00"), dEnd = new Date(state.to+"T00:00:00");
   const jmlHari = Math.max(1, Math.round((dEnd - dStart) / 86400000) + 1);
-  const tgtFull = k.tgt;
-  const sisaTgt = Math.max(0, tgtFull - k.ty);
-  const sisaHari = state.periode === "mtd" ? Math.max(1, new Date(dEnd.getFullYear(), dEnd.getMonth()+1, 0).getDate() - dEnd.getDate()) : 1;
 
   document.getElementById("kpi-grid").innerHTML = `
     <div class="kpi-card"><div class="kpi-lbl">Sales TY</div><div class="kpi-val">${{fmtRpShort(k.ty)}}</div></div>
@@ -918,7 +970,6 @@ function renderAll() {{
   const gTrx = k.lyTrx>0 ? (k.trx-k.lyTrx)/k.lyTrx*100 : 0;
   const gBag = lyBag>0 ? (k.bag-lyBag)/lyBag*100 : 0;
   const gUpt = lyUpt>0 ? (k.upt-lyUpt)/lyUpt*100 : 0;
-  const gAur = lyAur>0 ? (k.aur-lyAur)/lyAur*100 : 0;
   const dCcr = k.ccr - lyCcr;
 
   document.getElementById("ana-grid").innerHTML = `
@@ -956,7 +1007,7 @@ function toggleSet(kind, key) {{
   if (s.has(key)) s.delete(key); else s.add(key); renderAll();
 }}
 function expandAll(kind) {{
-  const divList = [...new Set(RAW.map(r=>r.div))];
+  const divList = P.dv;
   if (kind==='ch') CH_ORDER.forEach(ch => {{ state.expCh.add(ch); divList.forEach(d => {{ state.expCh.add(ch+"|"+d); state.expCh.add(ch+"|"+d+"|DP"); state.expCh.add(ch+"|"+d+"|CV"); }}); }});
   if (kind==='perf') divList.forEach(d => {{ state.expPerf.add(d); state.expPerf.add(d+"|DP"); state.expPerf.add(d+"|CV"); }});
   renderAll();
@@ -993,9 +1044,9 @@ document.getElementById("f-from").onchange = e => {{ state.from=e.target.value; 
 document.getElementById("f-to").onchange = e => {{ state.to=e.target.value; renderAll(); }};
 document.getElementById("f-dpcv").onchange = e => {{ state.dpcv=e.target.value; renderAll(); }};
 
-buildMS("ms-div", "Semua Divisi", [...new Set(RAW.map(r=>r.div))].sort(), state.selDiv, renderAll);
-buildMS("ms-grp", "Semua Group", [...new Set(RAW.map(r=>r.grp))].sort(), state.selGrp, renderAll);
-buildMS("ms-brd", "Semua Brand", [...new Set(RAW.map(r=>r.brd))].sort(), state.selBrd, renderAll);
+buildMS("ms-div", "Semua Divisi", P.dv, state.selDiv, renderAll);
+buildMS("ms-grp", "Semua Group", P.g, state.selGrp, renderAll);
+buildMS("ms-brd", "Semua Brand", P.b, state.selBrd, renderAll);
 
 renderAll();
 </script>
