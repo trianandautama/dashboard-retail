@@ -576,7 +576,10 @@ def main():
     st.set_page_config(page_title='Retail Executive Intelligence Dashboard 2027', page_icon='📊',
                        layout='wide', initial_sidebar_state='collapsed')
     st.markdown('<style>footer,#MainMenu{visibility:hidden}.block-container{padding:0.6rem 0 0 0!important;max-width:100%!important}'
-                'iframe{border:0!important}</style>', unsafe_allow_html=True)
+                'iframe{border:0!important}'
+                '[data-testid="stHeader"]{background:transparent!important;pointer-events:none}'
+                '[data-testid="stHeader"] button{pointer-events:auto}'
+                '[data-testid="stToolbar"],[data-testid="stDecoration"],[data-testid="stStatusWidget"]{display:none!important}</style>', unsafe_allow_html=True)
 
     if 'refresh' in st.query_params:               # dipicu tombol "Refresh Data" di dalam dashboard
         _clear_disk()
@@ -653,7 +656,7 @@ DASHBOARD_HTML = r'''<!DOCTYPE html>
 :root[data-theme="dark"]{--hd:#a9c2ff;--c1:#7fa6ff;--c2:#7d8aa6;--c3:#ffb454;--c4:#4fd1c0;--c5:#b794f6;--bar:#7fa6ff;--bg:#0f1626;--card:#18223a;--tx:#e8edf8;--mu:#97a3bd;--nv:#243a66;--ln:#2b3858;--up:#4cd07d;--dn:#ff7a7a;--tt:#223155;color-scheme:dark}
 html{scroll-padding-top:env(safe-area-inset-top,0px)}*{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{background:linear-gradient(135deg,#14284b,#1d3a6e);color:#fff;padding:16px 20px}.hw{max-width:1250px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}header h1{margin:0;font-size:20px;letter-spacing:.01em}header p{margin:3px 0 0;font-size:12.5px;opacity:.8}
+body.hdr-off header{display:none}#hdrB{position:fixed;top:6px;right:8px;z-index:60;font-size:12px;padding:4px 10px;border-radius:14px;opacity:.9}header{background:linear-gradient(135deg,#14284b,#1d3a6e);color:#fff;padding:16px 20px}.hw{max-width:1250px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:center;justify-content:space-between}header h1{margin:0;font-size:20px;letter-spacing:.01em}header p{margin:3px 0 0;font-size:12.5px;opacity:.8}
 .hr{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center}.hact{display:flex;flex-wrap:wrap;gap:6px}
 header .seg{border-color:rgba(255,255,255,.3)}header .seg button{background:transparent;color:#fff;border-color:rgba(255,255,255,.25)}header .seg button.on{background:#fff;color:#14284b}
 header .ab{background:rgba(255,255,255,.12);color:#fff;border-color:rgba(255,255,255,.3)}header .ab.pri{background:#fff;color:#14284b;border-color:#fff;font-weight:600}
@@ -721,6 +724,7 @@ td.l,th.l{text-align:left}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head><body>
+<button class="ab" id="hdrB" title="Tampilkan atau sembunyikan judul dan tombol">Tampilkan judul</button>
 <header><div class="hw"><div><h1>Retail Executive Intelligence Dashboard 2027</h1><p id="sub">Memuat data…</p></div>
 <div class="hr"><span class="seg"><button class="pg on" data-p="s">Summary</button><button class="pg" data-p="b">Brand Performance</button></span>
 <span class="hact"><button class="ab" id="xr" title="Muat ulang data terbaru (abaikan cache)">Refresh Data</button><button class="ab" id="xa4">PDF A4</button><button class="ab" id="xa3">PDF A3</button><button class="ab" id="xx">Excel</button><button class="ab pri" id="xp">Presentation</button></span></div></div></header>
@@ -1152,6 +1156,8 @@ function loadProd(fresh){
  setTimeout(()=>{try{const emb=document.getElementById('embedded-data');if(!emb)throw new Error('Data tidak tertanam. Jalankan dashboard lewat app.py (Streamlit).');setProg(60,'Memproses data…');const d=JSON.parse(emb.textContent);setProg(95,'Menyiapkan tampilan…');setTimeout(()=>{try{init(d)}catch(e){fail(e)}},30)}catch(e){fail(e)}},40)}
 (function(){function fit(){try{const f=window.frameElement;if(f){f.style.height=Math.max(640,document.documentElement.scrollHeight+6)+'px'}}catch(e){}}
  window.addEventListener('load',fit);try{new ResizeObserver(fit).observe(document.body)}catch(e){}setInterval(fit,1200)})();
+const hdrB=$('hdrB');function setHdr(on){document.body.classList.toggle('hdr-off',!on);hdrB.textContent=on?'Sembunyikan judul':'Tampilkan judul'}
+hdrB.onclick=()=>setHdr(document.body.classList.contains('hdr-off'));setHdr(false);
 loadProd(false);
 </script></body></html>
 '''
