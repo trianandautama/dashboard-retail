@@ -24,12 +24,12 @@ except Exception:
     duckdb = None
 
 # =====================================================================================================
-#  >>> SUMBER DATA <<<
+#  >>> SUMBER DATA - GANTI LINK GOOGLE SHEETS DI SINI ATAU DI STREAMLIT SECRETS <<<
 # =====================================================================================================
 GSHEET_URL = "https://docs.google.com/spreadsheets/d/1eO9GNMHxHWF9vzyo_OOouoKoaQk8i_T1OdEdoO6LSAo/edit"
-GSHEET_MODE = "csv"        # "csv" = parallel per sheet (ringan & cepat) | "xlsx" = seluruh workbook
+GSHEET_MODE = "csv"        # "csv" = parallel per sheet (sangat cepat & ringan) | "xlsx" = seluruh workbook
 TAHUN_DIMUAT = 2           # default: 2 tahun terakhir (TY + LY) agar cepat & hemat RAM
-CACHE_TTL_DETIK = 3600     # cache 1 jam
+CACHE_TTL_DETIK = 3600     # cache 1 jam; tombol "Muat ulang data" akan bypass cache
 # =====================================================================================================
 
 SHEETS = [
@@ -41,7 +41,7 @@ BULAN3_EN = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT
 
 
 # -----------------------------------------------------------------------------------------------------
-#  Pembersihan nilai
+#  Pembersihan nilai (format Indonesia, tanggal serial Excel, dan persen)
 # -----------------------------------------------------------------------------------------------------
 def to_date(s):
     if pd.api.types.is_datetime64_any_dtype(s):
@@ -72,6 +72,7 @@ def to_date(s):
 
 
 def to_num(s, is_percent=False):
+    """Angka biasa, 'Rp 1.234.567,89', atau '3,5%' -> float. Kosong -> NaN."""
     if pd.api.types.is_numeric_dtype(s):
         return s.astype(float)
     raw = s.astype(str).str.strip()
@@ -135,7 +136,7 @@ def aggregate(df, keys, sums):
 
 
 # -----------------------------------------------------------------------------------------------------
-#  Build Payload
+#  Build Payload (Ringkas & Cepat untuk Browser)
 # -----------------------------------------------------------------------------------------------------
 def build_payload(fr, tahun_dimuat=0):
     info, S, T, PC, B, C, SP, stt = {}, {}, {}, {}, {}, [], {}, {}
@@ -189,7 +190,7 @@ def build_payload(fr, tahun_dimuat=0):
     for ym, k, v in zip(t['YM'], t['K'], t['V']):
         T.setdefault(ym, {})[str(int(k))] = num(v)
 
-    # TARGET_DAILY_PERCENT (Normalisasi % + fallback proporsional jika tanggal hilang)
+    # TARGET_DAILY_PERCENT (Normalisasi % + fallback proporsional otomatis)
     p = fr['TARGET_DAILY_PERCENT'].copy()
     need(p, 'TARGET_DAILY_PERCENT', ['TANGGAL', 'PERSEN_TARGET'])
     p['TGL'] = to_date(p['TANGGAL'])
@@ -201,7 +202,7 @@ def build_payload(fr, tahun_dimuat=0):
     for d, v in zip(p['TGL'].dt.strftime('%Y-%m-%d'), p['VAL']):
         PC[d] = round(float(v), 8)
 
-    # Fallback: jika ada bulan di TARGET_MONTHLY yang bobot hariannya kosong, isi rata-rata 1/jumlah_hari
+    # Fallback: jika bulan ada di TARGET_MONTHLY tapi bobot hariannya kosong, isi 1/jumlah_hari
     for ym in T:
         yr, mo = int(ym[:4]), int(ym[5:7])
         nd = calendar.monthrange(yr, mo)[1]
@@ -496,12 +497,10 @@ h2{font-size:15.5px;margin:26px 0 8px;color:var(--hd);border-left:4px solid var(
 .tb{display:flex;gap:8px;margin:0 0 8px}.tb button{border:1px solid var(--ln);background:var(--card);color:var(--tx);padding:5px 11px;border-radius:8px;font:inherit;font-size:12.5px;cursor:pointer}
 .kp{display:grid;grid-template-columns:repeat(auto-fit,minmax(155px,1fr));gap:10px;margin-bottom:10px}
 .k{background:var(--card);border:1px solid var(--ln);border-radius:11px;padding:11px 13px;border-left:4px solid var(--nv)}.k small{color:var(--mu);font-size:11.5px}.k b{display:block;font-size:19.5px;margin-top:2px}
-.st{display:flex;flex-wrap:wrap;gap:8px 26px;background:var(--card);border:1px solid var(--ln);border-radius:10px;padding:9px 14px;margin:0 0 6px;font-size:13px}.st span{color:var(--mu)}
 .card{background:var(--card);border:1px solid var(--ln);border-radius:11px;padding:12px;margin-bottom:12px}
 .chh{display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px 14px;align-items:center;margin-bottom:6px}.chh b{font-size:14.5px;color:var(--hd)}
 .lgs{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:12px;color:var(--mu)}.lgs i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}.lgs i.ln{height:0;border-top:3px solid;border-radius:0;width:15px;vertical-align:3px}.lgs i.ds{border-top-style:dashed}
-.chw{position:relative;width:100%}.chw svg{display:block;max-width:100%}.hit{fill:transparent;cursor:pointer}
-.tp{position:absolute;z-index:3;pointer-events:none;background:var(--card);color:var(--tx);border:1px solid var(--ln);border-radius:9px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:7px 10px;font-size:12px;line-height:1.5;white-space:nowrap}
+.chw{position:relative;width:100%}.chw svg{display:block;max-width:100%}
 .w{overflow-x:auto;background:var(--card);border:1px solid var(--ln);border-radius:11px;margin-bottom:10px}
 table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap;font-variant-numeric:tabular-nums}
 th{background:var(--nv);color:#fff;padding:9px 10px;text-align:right;font-weight:600;font-size:11.5px}
@@ -513,16 +512,9 @@ tr.tg{cursor:pointer}.pm{display:inline-flex;width:15px;height:15px;align-items:
 .i1{padding-left:14px}.i2{padding-left:28px}.i3{padding-left:42px}.i4{padding-left:56px}
 .up{color:var(--up)}.dn{color:var(--dn)}tr.g .up{color:#7dffa8}tr.g .dn{color:#ffb0b0}.mu{color:var(--mu)}
 .dnw{display:flex;flex-wrap:wrap;gap:14px 28px;align-items:center;justify-content:center;padding:6px 4px 10px}.dnl{flex:1;min-width:240px;max-width:460px}.dnr{display:flex;align-items:center;gap:10px;padding:7px 2px;border-top:1px solid var(--ln);font-size:13.5px}.dnr:first-child{border:0}.dnr i{width:11px;height:11px;border-radius:3px;display:inline-block;flex:none}.dnr .n{flex:1}.dnr .v{color:var(--mu)}.dnr b{min-width:50px;text-align:right}
-.ms{position:relative}.msb{width:100%;display:flex;justify-content:space-between;align-items:center;gap:6px;padding:6px 8px;border:1px solid var(--ln);border-radius:8px;background:var(--bg);color:var(--tx);font:inherit;cursor:pointer;text-align:left}.msb span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.msp{position:absolute;left:0;top:calc(100% + 4px);z-index:40;min-width:100%;width:max-content;max-width:min(360px,90vw);background:var(--card);border:1px solid var(--ln);border-radius:10px;box-shadow:0 10px 26px rgba(0,0,0,.22);padding:8px}
-.msl{max-height:240px;overflow:auto}.mso{display:flex;gap:8px;align-items:center;padding:4px;font-size:13px;cursor:pointer}.mso:hover{background:var(--tt)}
 details{background:var(--card);border:1px solid var(--ln);border-radius:11px;padding:10px 14px;margin-top:18px}summary{cursor:pointer;color:var(--hd);font-weight:600}
-.an3{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:12px;margin:10px 0 4px}
-.anc{border:1px solid var(--ln);border-radius:10px;background:var(--card);padding:10px 14px;border-top:4px solid var(--nv)}.anc.pl{border-top-color:var(--up)}.anc.mn{border-top-color:var(--dn)}
-.anc h3{margin:0 0 6px;font-size:14.5px}.anc ul,.anc ol{margin:0;padding-left:18px}.anc li{margin-bottom:6px;font-size:13px}
 .li{display:flex;gap:8px;padding:6px 10px;border-top:1px solid var(--ln)}.li:first-child{border:0}.ok{color:var(--up)}.warn{color:#b26a00}
-td.l,th.l{text-align:left}.rk{color:var(--mu);font-weight:600}
-.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--nv);color:#fff;padding:9px 16px;border-radius:9px;font-size:13px;z-index:20}
+td.l,th.l{text-align:left}
 </style>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
 </head><body>
@@ -540,10 +532,7 @@ td.l,th.l{text-align:left}.rk{color:var(--mu);font-weight:600}
   <div class="f w2"><label>Kalender</label><span class="seg"><button class="cl on" data-c="G">Gregorian</button><button class="cl" data-c="F">Fiscal</button></span></div>
 </div>
 <div class="cg">
-  <div class="f"><label>Divisi</label><div class="ms" id="msd"></div></div>
   <div class="f"><label>DP / CV</label><select id="bft"><option value="">DP + CV</option><option>DP</option><option>CV</option></select></div>
-  <div class="f w2"><label>Group</label><div class="ms" id="msg"></div></div>
-  <div class="f w2" id="fb"><label>Brand</label><div class="ms" id="msb"></div></div>
 </div>
 </div></div>
 <main>
@@ -557,13 +546,11 @@ td.l,th.l{text-align:left}.rk{color:var(--mu);font-weight:600}
   <div class="tb"><button class="oa" data-t="c">Buka semua</button><button class="ca">Tutup semua</button></div>
   <div class="w"><table id="tch"></table></div>
   <h3 class="sub">Indikator Bisnis per Channel</h3>
-  <div class="tb"><button class="oa" data-t="bi">Buka semua</button><button class="ca">Tutup semua</button></div>
   <div class="w"><table id="tcb"></table></div>
   <h2>Sales Performance</h2>
   <div class="tb"><button class="oa" data-t="p">Buka semua</button><button class="ca">Tutup semua</button></div>
   <div class="w"><table id="tp"></table></div>
   <div id="wkd" hidden><h2>Sales per Hari (Senin–Minggu)</h2><div class="w"><table id="td"></table></div></div>
-  <div id="lkw"><h2>Bazaar per Lokasi</h2><div class="w"><table id="tlk"></table></div></div>
   <details><summary id="vsS">Cek Kualitas Data</summary><div id="vlS" style="margin-top:8px"></div></details>
 </div>
 <div id="pB" hidden>
@@ -572,11 +559,10 @@ td.l,th.l{text-align:left}.rk{color:var(--mu);font-weight:600}
   <h2>Bottom 10 Brands (Achievement)</h2><div class="w"><table id="tb2" class="nk"></table></div>
 </div>
 </main>
-<div class="toast" id="toast" hidden></div>
 <!--EMBED-->
 <script>
 const $=i=>document.getElementById(i),P=n=>String(n).padStart(2,'0');
-const BF={d:[],t:'',g:[],b:[]};let D,S,T,PC,DI,ids0,ids,AP,LAST,mode='W',cal='G',pg='s',y,mo,wk,wky,A,B,HT,HL,HLW;const open=new Set(),CT={};
+const BF={t:''};let D,S,T,PC,DI,ids0,ids,AP,LAST,mode='W',cal='G',pg='s',y,mo,wk,wky,A,B,HT,HL,HLW;const open=new Set();
 const MN=['Januari','Februari','Maret','April','Mei','Juni','Juli','Agustus','September','Oktober','November','Desember'],MS=MN.map(m=>m.slice(0,3));
 const iso=d=>d.getUTCFullYear()+'-'+P(d.getUTCMonth()+1)+'-'+P(d.getUTCDate()),dt=s=>new Date(s+'T00:00:00Z'),add=(d,n)=>new Date(d.getTime()+n*864e5);
 const days=(a,b)=>{const r=[];for(let d=a;d<=b;d=add(d,1))r.push(iso(d));return r};
@@ -592,7 +578,7 @@ const hasS=a=>days(a[0],a[1]).some(d=>S[d]);
 function sl(pr,gg){let s=0,h=0;days(gg[0],gg[1]).forEach(d=>{const x=S[d];if(x){h=1;for(const k in x)if(pr(k))s+=x[k][0]}});return h?s:null}
 const tot=d=>{const x=S[d];if(!x)return null;let s=0;for(const k of ids)if(x[k])s+=x[k][0];return s};
 const setPr=a=>{const s=new Set(a),f=k=>s.has(k);f.list=a;return f},esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const spr=k=>{const i=DI[k];return(!BF.d.length||BF.d.includes(i[0]))&&(!BF.t||i[1]==BF.t)&&(!BF.g.length||BF.g.includes(i[2]))&&(!BF.b.length||BF.b.includes(i[0]+'|'+i[1]+'|'+i[2]+'|'+i[3]))},SC=()=>!!(BF.d.length||BF.t||BF.g.length||BF.b.length),applyF=()=>{ids=ids0.filter(spr);AP=setPr(ids)},typePr=t=>setPr(ids.filter(k=>DI[k][1]==t));
+const applyF=()=>{ids=ids0.filter(k=>!BF.t||DI[k][1]==BF.t);AP=setPr(ids)};
 const hd=a=>'<tr>'+a.map((h,i)=>`<th${i?'':' class="fc"'}>${h}</th>`).join('')+'</tr>';
 function chS(c,pr,a){let s=0;const m=D.CH[c]||{};days(a[0],a[1]).forEach(d=>{const x=m[d];if(x)for(const k in x)if(pr(k))s+=x[k]});return s}
 function chv(c,pr,a,has){if(!has)return null;if(c=='CT')return (sl(pr,a)||0)-['BAZAAR','SNT','B2B'].reduce((z,q)=>z+(chv(q,pr,a,has)||0),0);return D.CH[c]&&Object.keys(D.CH[c]).length?chS(c,pr,a):0}
@@ -616,13 +602,13 @@ function rows(nodes,mf,cf){nodes.forEach(n=>{if(!n.m)n.m=mf(n.pr,n)});nodes=node
  nodes.forEach(n=>{const kids=n.kids?n.kids():null,o=open.has(n.id);
   h+=`<tr class="${n.cls||n.k}${kids?' tg':''}" data-id="${encodeURIComponent(n.id)}"><td><span class="i${n.lv}"><span class="pm${kids?'':' e'}">${kids?(o?'−':'+'):''}</span>${esc(n.label)}</span></td>${cf(n.m,n)}</tr>`;
   if(kids&&o)h+=rows(kids,mf,cf)});return h}
-function biData(G,r,l,lw){const bd=a=>{let tr=0,tx=0,ok=0;days(a[0],a[1]).forEach(d=>{const b=D.B[d];if(b){tr+=b[0];tx+=b[1];ok=1}});return ok&&!SC()?[tr,tx]:[null,null]};
+function biData(G,r,l,lw){const bd=a=>{let tr=0,tx=0,ok=0;days(a[0],a[1]).forEach(d=>{const b=D.B[d];if(b){tr+=b[0];tx+=b[1];ok=1}});return ok&&!BF.t?[tr,tx]:[null,null]};
  const [tr,tx]=bd(r),[lt,lx]=bd(l),[wt,wx]=mode=='W'&&lw?bd(lw):[null,null];
  const qs=a=>{let s=0;days(a[0],a[1]).forEach(d=>{const x=S[d];if(x)for(const k of ids)if(x[k])s+=x[k][1]});return s};
  const bs=(s,q,t,x)=>({s,tf:t,x,q,bag:dv(s,x),upt:dv(q,x),aur:dv(s,q),ccr:dv(x,t)});
  const T1=bs(G.ty,G.qty,tr,tx),L1=bs(G.ly,G.lq,lt,lx),W1=mode=='W'&&lw?bs(G.lw,qs(lw),wt,wx):null;
  return[['SALES','s',rp],['TRAFFIC','tf',v=>nm(v,0)],['TRX','x',v=>nm(v,0)],['QTY','q',v=>nm(v,0)],['BAGSIZE','bag',rp],['UPT','upt',v=>nm(v,2)],['AUR','aur',rp],['CCR','ccr',pc]].map(([n,k,f])=>{
-  return{n,f,a:T1[k],b:L1[k],w:W1?W1[k]:null,g:g(T1[k],L1[k]),gw:W1?g(T1[k],W1[k]):null,o:sub(T1[k],L1[k]),ccr:n=='CCR'}})}
+  return{n,f,a:T1[k],b:L1[k],w:W1?W1[k]:null,g:g(T1[k],L1[k]),gw:W1?g(T1[k],W1[k]):null,ccr:n=='CCR'}})}
 const nice=v=>{if(v<=0)return 1;const e=Math.pow(10,Math.floor(Math.log10(v))),f=v/e;return(f<=1?1:f<=2?2:f<=2.5?2.5:f<=5?5:10)*e},ax=v=>v>=1e9?L(v/1e9,{maximumFractionDigits:1})+' M':v>=1e6?L(v/1e6,{maximumFractionDigits:0})+' jt':String(Math.round(v));
 function drawChart(r,l,lw){const el=$('cwS'),ds=days(r[0],r[1]),W=Math.max(300,el.clientWidth||720),H=250,ml=52,mr=10,mt=12,mb=26,w=W-ml-mr,h=H-mt-mb,n=ds.length;
  if(!n){el.innerHTML='';return}
@@ -638,7 +624,7 @@ function drawChart(r,l,lw){const el=$('cwS'),ds=days(r[0],r[1]),W=Math.max(300,e
  el.innerHTML=s+'</svg>';
  $('ctS').textContent='Tren Sales '+(mode=='W'?'Mingguan (Senin–Minggu)':'Harian');
  $('lgS').innerHTML=`<span><i style="background:var(--c1)"></i>${mode=='W'?'TW':'TY'}</span>`+(HLW?`<span><i class="ln" style="border-color:var(--c4)"></i>LW</span>`:'')+(HL?`<span><i class="ln" style="border-color:var(--c2)"></i>LY</span>`:'')+`<span><i class="ln ds" style="border-color:var(--c3)"></i>Target</span>`}
-function donutChannel(r,l){const col={CT:'--c1',BAZAAR:'--c4',SNT:'--c3',B2B:'--c5'},it=CHS.map(([n,c])=>({n,v:Math.max(0,chv(c,AP,r,HT)||0),c:col[c]})).filter(x=>x.v>0),t=it.reduce((s,x)=>s+x.v,0);
+function donutChannel(r){const col={CT:'--c1',BAZAAR:'--c4',SNT:'--c3',B2B:'--c5'},it=CHS.map(([n,c])=>({n,v:Math.max(0,chv(c,AP,r,HT)||0),c:col[c]})).filter(x=>x.v>0),t=it.reduce((s,x)=>s+x.v,0);
  $('dnt').textContent=fm(r[0])+' – '+fm(r[1]);if(!t){$('dnC').innerHTML='';$('dnL').innerHTML='';return}
  const R=68,C=2*Math.PI*R;let off=0;
  const segs=it.map(x=>{const f=x.v/t,len=f*C,s=`<circle r="${R}" cx="95" cy="95" fill="none" stroke-width="26" style="stroke:var(${x.c})" stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 95 95)"/>`;off+=len;return s}).join('');
@@ -648,11 +634,11 @@ function render(){const r=rng(),l=lyr(r),lw=r.map(d=>add(d,-7));HT=hasS(r);HL=ha
  $('rn').innerHTML=`Periode ${W?'<b>TW</b>':'<b>TY</b>'}: <b>${fm(r[0])} – ${fm(r[1])}</b> · ${W&&HLW?`<b>LW</b>: ${fm(lw[0])} – ${fm(lw[1])} · `:''}<b>LY</b>: ${fm(l[0])} – ${fm(l[1])}`;
  $('rn4').innerHTML=$('rn').innerHTML;
  if(pg=='s'){
-  drawChart(r,l,lw);donutChannel(r,l);
+  drawChart(r,l,lw);donutChannel(r);
   const cards=[[W?'Sales TW':'Sales TY',rpc(G.ty)]];if(W&&HLW)cards.push(['Sales LW',rpc(G.lw)],['vs LW %',sg(g(G.ty,G.lw)),cl(g(G.ty,G.lw))]);if(HL)cards.push(['Sales LY',rpc(G.ly)],['vs LY %',sg(G.gr),cl(G.gr)]);
   cards.push(['Target Full',rpc(G.tf)],['Target Berjalan',rpc(G.tb)],['Achievement',pc(G.ac),ac(G.ac)],['Gap Target',rpc(G.gap),cl(G.gap)]);
   $('kS').innerHTML='<div class="kp">'+cards.map(([a,b,x])=>`<div class="k"><small>${a}</small><b class="${x||''}">${b}</b></div>`).join('')+'</div>';
-  const R=biData(G,r,l,lw).filter(x=>!SC()||['SALES','QTY','AUR'].includes(x.n));let bih='';
+  const R=biData(G,r,l,lw).filter(x=>!BF.t||['SALES','QTY','AUR'].includes(x.n));let bih='';
   if(W&&HLW)bih+=`<tr><td>LW</td>${R.map(x=>td(x.f(x.w))).join('')}</tr>`;
   if(HL)bih+=`<tr><td>LY</td>${R.map(x=>td(x.f(x.b))).join('')}</tr>`;
   bih+=`<tr class="t"><td>${W?'TW':'TY'}</td>${R.map(x=>td(x.f(x.a))).join('')}</tr>`;
@@ -662,20 +648,16 @@ function render(){const r=rng(),l=lyr(r),lw=r.map(d=>add(d,-7));HT=hasS(r);HL=ha
   const chRoots=CHS.map(([n,c])=>({id:'C'+c,label:n,lv:0,k:'ch',ch:c,pr:AP,kids:()=>tree(true,c)})).concat([{id:'ctot',label:'TOTAL CHANNEL',lv:0,cls:'g',ch:'ALL',pr:AP}]);
   const chMf=(pr,n)=>n.ch=='ALL'?{ty:G.ty,ly:G.ly,lw:G.lw,gr:G.gr,glw:g(G.ty,G.lw),ou:G.ou}:chm(n.ch,pr,r,l,lw);
   $('tch').innerHTML=hd(['CHANNEL / DIVISI'].concat(W?'TW':'TY',W&&HLW?['LW','vs LW %']:[],HL?['LY','vs LY %','O/U']:[]))+rows(chRoots,chMf,m=>td(rp(m.ty))+(W&&HLW?td(rp(m.lw))+td(sg(m.glw),cl(m.glw)):'')+(HL?td(rp(m.ly))+td(sg(m.gr),cl(m.gr))+td(rp(m.ou),cl(m.ou)):''));
-  // Indikator Bisnis per Channel
   const cbRows=CHS.map(([n,c])=>{const s=chv(c,AP,r,HT),sw=W?chv(c,AP,lw,HLW):null,sl_=chv(c,AP,l,HL);if(!s&&!sw&&!sl_)return'';return`<tr><td>${n}</td>${td(rp(s))}${W&&HLW?td(rp(sw))+td(sg(g(s,sw)),cl(g(s,sw))):''}${HL?td(rp(sl_))+td(sg(g(s,sl_)),cl(g(s,sl_))):''}</tr>`}).join('');
   $('tcb').innerHTML=hd(['CHANNEL',W?'SALES TW':'SALES TY'].concat(W&&HLW?['SALES LW','vs LW %']:[],HL?['SALES LY','vs LY %']:[]))+cbRows;
-  // Sales Performance
   const pCols=[{h:W?'SALES TW':'SALES TY',v:m=>m.ty,f:rp}].concat(W&&HLW?[{h:'SALES LW',v:m=>m.lw,f:rp},{h:'vs LW %',v:m=>g(m.ty,m.lw),f:sg,c:cl}]:[],HL?[{h:'SALES LY',v:m=>m.ly,f:rp},{h:'vs LY %',v:m=>m.gr,f:sg,c:cl},{h:'O/U',v:m=>m.ou,f:rp,c:cl}]:[],[{h:'TARGET FULL',v:m=>m.tf,f:rp},{h:'TARGET BERJALAN',v:m=>m.tb,f:rp},{h:'ACHV %',v:m=>m.ac,f:pc,c:ac},{h:'GAP TARGET',v:m=>m.gap,f:rp,c:cl},{h:'KONTRI %',v:m=>dv(m.ty,G.ty),f:pc},{h:'PROD.',v:m=>m.pd,f:rp}]);
   const pRoots=tree(true).concat([{id:'gt',label:'GRAND TOTAL STORE',lv:0,cls:'g',pr:AP}]);
   $('tp').innerHTML=hd(['DIVISI / TYPE'].concat(pCols.map(c=>c.h)))+rows(pRoots,pr=>met(pr,r,l,lw),m=>pCols.map(c=>{const v=c.v(m);return td(c.f(v),c.c?c.c(v):'')}).join(''));
-  // Sales per Hari Senin-Minggu
   $('wkd').hidden=!W;
   if(W){const a=dt(A),hr=['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'];let dh='';
    for(let i=0;i<7;i++){const d=add(a,i),twv=tot(iso(d)),lwv=tot(iso(add(d,-7))),lyv=tot(lyd(iso(d)));
     dh+=`<tr><td>${hr[i]} ${fs(d)}</td>${td(rp(twv))}${HLW?td(rp(lwv))+td(sg(g(twv,lwv)),cl(g(twv,lwv))):''}${HL?td(rp(lyv))+td(sg(g(twv,lyv)),cl(g(twv,lyv))):''}</tr>`}
    $('td').innerHTML=hd(['HARI','TW'].concat(HLW?['LW','vs LW %']:[],HL?['LY','vs LY %']:[]))+dh}
-  $('lkw').hidden=true;
   $('vsS').textContent='Cek Kualitas Data ('+D.V.filter(x=>x[0]=='warn').length+' catatan)';
   $('vlS').innerHTML=D.V.map(([s,t])=>`<div class="li"><span class="${s}">${s=='ok'?'✔':'⚠'}</span><span>${esc(t)}</span></div>`).join('');
  } else {
