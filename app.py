@@ -41,7 +41,7 @@ except Exception:                      # tetap jalan tanpa duckdb (lebih lambat)
 # =====================================================================================================
 #  >>> SUMBER DATA  -  GANTI DI SINI SAAT SUDAH SIAP MEMAKAI GOOGLE SHEETS ANDA <<<
 # =====================================================================================================
-GSHEET_URL = ""            # contoh: "https://docs.google.com/spreadsheets/d/1AbC.../edit"
+GSHEET_URL = "https://docs.google.com/spreadsheets/d/1eO9GNMHxHWF9vzyo_OOouoKoaQk8i_T1OdEdoO6LSAo/edit"
 GSHEET_MODE = "csv"        # "csv" = per sheet (ringan, disarankan) | "xlsx" = unduh seluruh workbook
 TAHUN_DIMUAT = 2           # tahun yang dimuat ke dashboard: tahun berjalan + tahun lalu (0 = semua tahun)
 CACHE_TTL_DETIK = 1800     # data disimpan di cache selama ini; tombol "Muat ulang data" mengabaikannya
